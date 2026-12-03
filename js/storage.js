@@ -11,8 +11,8 @@ const DEFAULT_SETTINGS = {
   gdriveFolder: 'SwingLab_NASMO',
   geminiKey: '',
   geminiModel: 'gemini-4-hydrogen',
-  poseModel: 'full',
-  analysisFps: 30
+  poseModel: 'heavy',
+  analysisFps: 60
 };
 
 export function loadSettings() {
