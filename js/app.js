@@ -864,21 +864,32 @@ function bindEvents() {
   $('btn-test-gemini').addEventListener('click', async () => {
     const cleaned = cleanApiKey($('setting-gemini-key').value);
     $('setting-gemini-key').value = cleaned;
-    const model = $('setting-gemini-model').value || 'gemini-4-neon';
+    const model = $('setting-gemini-model').value || 'gemini-4-hydrogen';
     state.settings = saveSettings({ geminiKey: cleaned, geminiModel: model });
 
     const logEl = $('gemini-test-log');
     logEl.classList.remove('hidden');
-    logEl.textContent = `⏳ "${model}" 모델 연결 테스트 중...`;
+    logEl.textContent = `⏳ 무료 사용 가능한 최신 모델 자동 확인 중...`;
     $('btn-test-gemini').disabled = true;
 
     try {
-      const res = await testGeminiConnection({ apiKey: cleaned, model });
-      logEl.textContent = `✅ 연결 성공!\n• 경로: ${res.endpointUsed}\n• 모델: ${res.modelUsed}\n• 응답: ${res.text}\n이제 분석 탭에서 AI 코칭을 바로 사용하실 수 있습니다.`;
-      showToast('✅ Gemini 4 연결 테스트 성공!');
+      const res = await testGeminiConnection({ apiKey: cleaned, model, autoFindFree: true });
+      // Auto-select and save whichever working model succeeded
+      const sel = $('setting-gemini-model');
+      if (![...sel.options].some((o) => o.value === res.modelUsed)) {
+        const opt = document.createElement('option');
+        opt.value = res.modelUsed;
+        opt.textContent = `${res.modelUsed} (자동 확인됨)`;
+        sel.prepend(opt);
+      }
+      sel.value = res.modelUsed;
+      state.settings = saveSettings({ geminiKey: cleaned, geminiModel: res.modelUsed });
+
+      logEl.textContent = `✅ 무료 모델 연결 성공!\n• 경로: ${res.endpointUsed}\n• 자동 선택된 모델: ${res.modelUsed}\n• 응답: ${res.text}\n이제 분석 탭에서 바로 AI 코칭을 받으실 수 있습니다.`;
+      showToast(`✅ 연결 성공! (${res.modelUsed} 자동 저장)`);
     } catch (err) {
       logEl.textContent = `❌ 연결 실패 상세 진단:\n${err.message}`;
-      showToast('연결 테스트 실패 — 아래 상세 진단을 확인해 주세요.', 3500);
+      showToast('연결 실패 — 아래 상세 진단을 확인해 주세요.', 3500);
     } finally {
       $('btn-test-gemini').disabled = false;
     }
