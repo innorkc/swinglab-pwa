@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=14';
+} from './gemini.js?v=15';
 
 // --- App State ---
 const state = {
@@ -501,14 +501,18 @@ async function handleRunAiCoaching() {
   );
 
   $('btn-run-ai').disabled = true;
+  $('ai-loading').textContent = 'Gemini가 스윙 구간과 구질을 교차 분석하는 중...';
   $('ai-loading').classList.remove('hidden');
 
   try {
     const text = await requestAiCoaching({
       apiKey: geminiKey,
-      model: geminiModel || 'gemini-4-neon',
+      model: geminiModel || 'gemini-4-hydrogen',
       swing,
-      baselineSwing: baseline || null
+      baselineSwing: baseline || null,
+      onStatus: (msg) => {
+        $('ai-loading').textContent = msg;
+      }
     });
 
     swing.aiCoaching = text;
