@@ -985,6 +985,30 @@ function bindEvents() {
     window.location.href = `${window.location.pathname}?t=${Date.now()}`;
   });
 
+  // Android / Chrome native PWA install prompt
+  let deferredInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    $('btn-install-pwa').classList.remove('hidden');
+  });
+
+  $('btn-install-pwa').addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    $('btn-install-pwa').classList.add('hidden');
+    if (outcome === 'accepted') {
+      showToast('SwingLab 앱이 홈 화면에 설치되었습니다!');
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    $('btn-install-pwa').classList.add('hidden');
+  });
+
   $('setting-fps').addEventListener('change', () => {
     state.settings = saveSettings({ analysisFps: Number($('setting-fps').value) || 20 });
   });
