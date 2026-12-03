@@ -1,0 +1,896 @@
+/**
+ * SwingLab main application controller.
+ */
+
+import { analyzeVideoFile } from './analyzer.js';
+import { computeFaceOnMetrics, getPhaseLabel } from './metrics.js';
+import { drawSwingOverlay } from './overlay.js';
+import { SwingComparator } from './compare.js';
+import {
+  loadSettings,
+  saveSettings,
+  saveSwingRecord,
+  getAllSwings,
+  getSwingById,
+  getVideoBlob,
+  saveVideoBlob,
+  deleteSwing,
+  exportAllSwingsJson,
+  importSwingsJson
+} from './storage.js';
+import {
+  isDriveConnected,
+  requestDriveAuth,
+  uploadSwingToDrive,
+  syncAllWithDrive,
+  downloadVideoFromDrive
+} from './gdrive.js';
+import { requestAiCoaching } from './gemini.js';
+
+// --- App State ---
+const state = {
+  settings: loadSettings(),
+  selectedFile: null,
+  swings: [],
+  currentSwing: null,
+  currentVideoUrl: null,
+  hasCurrentVideo: false,
+  currentFrameIdx: 0,
+  playing: false,
+  playSpeed: 0.5,
+  playTimer: null,
+  overlays: {
+    skeleton: true,
+    headBox: true,
+    spine: true,
+    hipLine: true,
+    handPath: true
+  }
+};
+
+// --- DOM Helpers ---
+const $ = (id) => document.getElementById(id);
+let comparator = null;
+
+function showToast(msg, durationMs = 2600) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.add('hidden'), durationMs);
+}
+
+function appendDriveLog(msg) {
+  const box = $('gdrive-log');
+  box.classList.remove('hidden');
+  const time = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+  box.textContent += `[${time}] ${msg}\n`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateDriveStatusUI() {
+  const connected = isDriveConnected();
+  $('drive-status-dot').classList.toggle('connected', connected);
+  $('drive-status-text').textContent = connected ? 'Drive 연결됨' : 'Drive 미연결';
+  $('settings-drive-badge').textContent = connected ? '연결됨' : '미연결';
+  $('settings-drive-badge').classList.toggle('connected', connected);
+  $('btn-gdrive-sync').disabled = !connected;
+}
+
+// --- Navigation ---
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+
+  if (tabName !== 'analyze') stopPlayback();
+  if (tabName !== 'compare' && comparator) comparator.pause();
+  if (tabName === 'library') renderLibrary();
+  if (tabName === 'compare') refreshCompareSelectors();
+}
+
+// --- Keyframe Snapshot Capture ---
+async function captureKeyframeSnapshots(videoBlob, width, height, frames, phases) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+  video.preload = 'auto';
+
+  const url = URL.createObjectURL(videoBlob);
+  video.src = url;
+  video.load();
+
+  await new Promise((resolve) => {
+    video.addEventListener('loadeddata', resolve, { once: true });
+    setTimeout(resolve, 4000);
+  });
+
+  const w = 360;
+  const h = Math.round(((height || 640) / (width || 480)) * w);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const keys = ['address', 'top', 'impact', 'follow'];
+  const snapshots = {};
+
+  for (const key of keys) {
+    const idx = phases[key] ?? 0;
+    const t = frames[idx]?.time ?? 0;
+    await new Promise((resolve) => {
+      const done = () => resolve();
+      video.addEventListener('seeked', done, { once: true });
+      setTimeout(done, 1000);
+      video.currentTime = Math.max(0, Math.min(t, (video.duration || t) - 0.02));
+    });
+
+    ctx.fillStyle = '#05080b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(video, 0, 0, w, h);
+    drawSwingOverlay(ctx, w, h, frames, idx, phases, {
+      skeleton: true,
+      headBox: true,
+      spine: true,
+      hipLine: true,
+      handPath: true
+    });
+    snapshots[key] = canvas.toDataURL('image/jpeg', 0.76);
+  }
+
+  URL.revokeObjectURL(url);
+  return snapshots;
+}
+
+// --- Analysis Flow ---
+async function handleRunAnalysis() {
+  if (!state.selectedFile) return;
+
+  const btn = $('btn-run-analysis');
+  const progWrap = $('analysis-progress');
+  const progLabel = $('progress-label');
+  const progPct = $('progress-pct');
+  const progFill = $('progress-fill');
+
+  btn.disabled = true;
+  progWrap.classList.remove('hidden');
+
+  const setProgress = (label, pct) => {
+    progLabel.textContent = label;
+    progPct.textContent = `${pct}%`;
+    progFill.style.width = `${pct}%`;
+  };
+
+  try {
+    const file = state.selectedFile;
+    const handedness = $('input-handed').value;
+    const rawResult = await analyzeVideoFile(file, {
+      fps: state.settings.analysisFps || 20,
+      onProgress: setProgress
+    });
+
+    setProgress('정면 생체역학 지표 계산 중...', 95);
+    const { phases, metrics, evaluations, normalizedFrames } = computeFaceOnMetrics(
+      rawResult.frames,
+      handedness
+    );
+
+    setProgress('핵심 4구간 스냅샷 생성 중...', 98);
+    const keyframes = await captureKeyframeSnapshots(
+      file,
+      rawResult.width,
+      rawResult.height,
+      normalizedFrames,
+      phases
+    );
+
+    const record = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      fileName: file.name || 'nasmo.mp4',
+      club: $('input-club').value,
+      ballFlight: $('input-flight').value,
+      quality: $('input-quality').value,
+      distance: $('input-distance').value ? Number($('input-distance').value) : null,
+      ballSpeed: $('input-ballspeed').value ? Number($('input-ballspeed').value) : null,
+      handedness,
+      memo: $('input-memo').value.trim(),
+      duration: rawResult.duration,
+      width: rawResult.width,
+      height: rawResult.height,
+      fps: rawResult.fps,
+      frames: normalizedFrames,
+      phases,
+      metrics,
+      evaluations,
+      keyframes,
+      aiCoaching: null,
+      driveJsonId: null,
+      driveVideoId: null,
+      syncedAt: null
+    };
+
+    await saveSwingRecord(record, file);
+    state.swings = await getAllSwings();
+    setProgress('분석 완료!', 100);
+
+    await openSwingDetail(record.id);
+    showToast('정면 스윙 분석이 완료되어 저장되었습니다!');
+
+    // Auto-upload to Google Drive if already signed in
+    if (isDriveConnected()) {
+      uploadCurrentToDrive(true);
+    }
+  } catch (err) {
+    console.error(err);
+    showToast(`분석 실패: ${err.message}`, 4500);
+  } finally {
+    btn.disabled = false;
+    setTimeout(() => progWrap.classList.add('hidden'), 1000);
+  }
+}
+
+// --- Detail View & Overlay Player ---
+async function openSwingDetail(id) {
+  stopPlayback();
+  const swing = await getSwingById(id);
+  if (!swing) return;
+
+  state.currentSwing = swing;
+  $('upload-form-body').classList.add('hidden');
+  $('btn-new-upload').classList.remove('hidden');
+  $('analysis-result').classList.remove('hidden');
+
+  // Header metadata
+  const dateStr = new Date(swing.createdAt).toLocaleDateString('ko-KR', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  $('res-title').textContent = `${swing.club} · ${swing.ballFlight}`;
+  const parts = [dateStr];
+  if (swing.distance) parts.push(`${swing.distance}m`);
+  if (swing.ballSpeed) parts.push(`볼스피드 ${swing.ballSpeed}m/s`);
+  if (swing.driveJsonId) parts.push('☁️ Drive 저장됨');
+  $('res-meta').textContent = parts.join(' · ');
+
+  $('btn-toggle-star').textContent = swing.quality === 'good' ? '⭐' : '☆';
+
+  // Attach video blob (or pull from Drive on demand if connected)
+  if (state.currentVideoUrl) {
+    URL.revokeObjectURL(state.currentVideoUrl);
+    state.currentVideoUrl = null;
+  }
+
+  let blob = await getVideoBlob(swing.id);
+  if (!blob && swing.driveVideoId && isDriveConnected()) {
+    try {
+      showToast('구글 드라이브에서 영상을 불러오는 중...');
+      blob = await downloadVideoFromDrive(swing.driveVideoId);
+      await saveVideoBlob(swing.id, blob, swing.fileName);
+    } catch (e) {
+      console.warn('Drive video download failed:', e);
+    }
+  }
+
+  const videoEl = $('analysis-video');
+  state.hasCurrentVideo = false;
+  if (blob) {
+    state.currentVideoUrl = URL.createObjectURL(blob);
+    videoEl.src = state.currentVideoUrl;
+    videoEl.load();
+    await new Promise((resolve) => {
+      videoEl.addEventListener('loadeddata', resolve, { once: true });
+      setTimeout(resolve, 2500);
+    });
+    state.hasCurrentVideo = true;
+  }
+
+  // Setup slider & phase jump buttons
+  const maxIdx = Math.max(0, swing.frames.length - 1);
+  $('frame-slider').max = String(maxIdx);
+  state.currentFrameIdx = swing.phases?.impact ?? 0;
+  $('frame-slider').value = String(state.currentFrameIdx);
+
+  renderPhaseJumpButtons(swing.phases);
+  renderKeyframes(swing);
+  renderMetrics(swing);
+  renderAiCoaching(swing);
+
+  await renderCurrentStageFrame();
+  switchTab('analyze');
+}
+
+function renderPhaseJumpButtons(phases) {
+  const row = $('phase-jump-row');
+  const items = [
+    ['address', '어드레스'],
+    ['takeaway', '테이크백'],
+    ['top', '백스윙 탑'],
+    ['impact', '임팩트'],
+    ['follow', '팔로우스루'],
+    ['finish', '피니시']
+  ];
+  row.innerHTML = items
+    .map(
+      ([k, label]) =>
+        `<button class="phase-btn" data-phase="${k}" data-idx="${phases[k] ?? 0}">${label}</button>`
+    )
+    .join('');
+
+  row.querySelectorAll('.phase-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stopPlayback();
+      state.currentFrameIdx = Number(btn.dataset.idx);
+      $('frame-slider').value = String(state.currentFrameIdx);
+      renderCurrentStageFrame();
+    });
+  });
+}
+
+function renderKeyframes(swing) {
+  const grid = $('keyframe-grid');
+  const items = [
+    ['address', '1. 어드레스'],
+    ['top', '2. 백스윙 탑'],
+    ['impact', '3. 임팩트'],
+    ['follow', '4. 팔로우스루']
+  ];
+  grid.innerHTML = items
+    .map(([key, title]) => {
+      const src = swing.keyframes?.[key] || '';
+      const idx = swing.phases?.[key] ?? 0;
+      const t = swing.frames?.[idx]?.time ?? 0;
+      return `
+        <div class="kf-item" data-idx="${idx}">
+          ${src ? `<img src="${src}" alt="${title}" />` : ''}
+          <div class="kf-caption">
+            <span>${title}</span>
+            <span>${t.toFixed(2)}s</span>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  grid.querySelectorAll('.kf-item').forEach((card) => {
+    card.addEventListener('click', () => {
+      stopPlayback();
+      state.currentFrameIdx = Number(card.dataset.idx);
+      $('frame-slider').value = String(state.currentFrameIdx);
+      renderCurrentStageFrame();
+      $('analysis-canvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+}
+
+function renderMetrics(swing) {
+  const grid = $('metrics-grid');
+  grid.innerHTML = (swing.evaluations || [])
+    .map(
+      (ev) => `
+      <div class="metric-card">
+        <div class="metric-label">${ev.label}</div>
+        <div class="metric-val status-${ev.status}">${ev.value}</div>
+        <div class="metric-note">${ev.note}</div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderAiCoaching(swing) {
+  const out = $('ai-output');
+  if (swing.aiCoaching) {
+    out.innerHTML = formatMarkdownSimple(swing.aiCoaching);
+    out.classList.remove('hidden');
+  } else {
+    out.classList.add('hidden');
+    out.innerHTML = '';
+  }
+}
+
+function formatMarkdownSimple(text) {
+  const esc = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return esc
+    .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
+async function renderCurrentStageFrame() {
+  const swing = state.currentSwing;
+  if (!swing) return;
+
+  const idx = Math.max(0, Math.min(swing.frames.length - 1, state.currentFrameIdx));
+  const frame = swing.frames[idx];
+  const canvas = $('analysis-canvas');
+  const video = $('analysis-video');
+
+  const w = Math.min(540, swing.width || 480);
+  const h = Math.round(((swing.height || 640) / (swing.width || 480)) * w);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#05080b';
+  ctx.fillRect(0, 0, w, h);
+
+  if (state.hasCurrentVideo && video.duration) {
+    const targetT = Math.max(0, Math.min(frame.time, video.duration - 0.02));
+    if (Math.abs(video.currentTime - targetT) > 0.008) {
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        video.addEventListener('seeked', done, { once: true });
+        setTimeout(done, 400);
+        video.currentTime = targetT;
+      });
+    }
+    ctx.drawImage(video, 0, 0, w, h);
+  }
+
+  drawSwingOverlay(ctx, w, h, swing.frames, idx, swing.phases, state.overlays);
+
+  $('frame-counter').textContent = `프레임 ${idx + 1} / ${swing.frames.length}`;
+  $('time-counter').textContent = `${(frame.time ?? 0).toFixed(2)}s`;
+  $('current-phase-pill').textContent = getPhaseLabel(idx, swing.phases);
+
+  // Highlight active phase jump pill
+  document.querySelectorAll('#phase-jump-row .phase-btn').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.idx) === idx);
+  });
+}
+
+function startPlayback() {
+  if (state.playing || !state.currentSwing) return;
+  state.playing = true;
+  $('btn-play-pause').textContent = '⏸';
+  const fps = state.currentSwing.fps || 20;
+  const intervalMs = Math.max(30, Math.round(1000 / (fps * state.playSpeed)));
+
+  state.playTimer = setInterval(async () => {
+    if (!state.currentSwing) return;
+    state.currentFrameIdx++;
+    if (state.currentFrameIdx >= state.currentSwing.frames.length) {
+      state.currentFrameIdx = 0;
+    }
+    $('frame-slider').value = String(state.currentFrameIdx);
+    await renderCurrentStageFrame();
+  }, intervalMs);
+}
+
+function stopPlayback() {
+  state.playing = false;
+  $('btn-play-pause').textContent = '▶';
+  if (state.playTimer) {
+    clearInterval(state.playTimer);
+    state.playTimer = null;
+  }
+}
+
+// --- AI Coaching Handler ---
+async function handleRunAiCoaching() {
+  const swing = state.currentSwing;
+  if (!swing) return;
+
+  const { geminiKey, geminiModel } = state.settings;
+  if (!geminiKey) {
+    showToast('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.', 3200);
+    switchTab('settings');
+    return;
+  }
+
+  // Find a Good Shot baseline for the same club (excluding current swing)
+  const baseline = state.swings.find(
+    (s) => s.id !== swing.id && s.club === swing.club && s.quality === 'good'
+  );
+
+  $('btn-run-ai').disabled = true;
+  $('ai-loading').classList.remove('hidden');
+
+  try {
+    const text = await requestAiCoaching({
+      apiKey: geminiKey,
+      model: geminiModel || 'gemini-2.5-flash',
+      swing,
+      baselineSwing: baseline || null
+    });
+
+    swing.aiCoaching = text;
+    swing.updatedAt = Date.now();
+    await saveSwingRecord(swing);
+    state.swings = await getAllSwings();
+    renderAiCoaching(swing);
+    showToast(baseline ? '베스트 샷 비교 포함 AI 코칭 완료!' : 'AI 구질 코칭 완료!');
+  } catch (err) {
+    console.error(err);
+    showToast(err.message, 4500);
+  } finally {
+    $('btn-run-ai').disabled = false;
+    $('ai-loading').classList.add('hidden');
+  }
+}
+
+// --- Library ---
+async function renderLibrary() {
+  state.swings = await getAllSwings();
+  const clubF = $('filter-club').value;
+  const qualF = $('filter-quality').value;
+
+  const filtered = state.swings.filter((s) => {
+    if (clubF !== 'all' && s.club !== clubF) return false;
+    if (qualF !== 'all' && s.quality !== qualF) return false;
+    return true;
+  });
+
+  const listEl = $('library-list');
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">저장된 스윙이 없습니다. 분석 탭에서 나스모 영상을 올려보세요.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((s) => {
+      const thumb = s.keyframes?.impact || s.keyframes?.address || '';
+      const dateStr = new Date(s.createdAt).toLocaleDateString('ko-KR', {
+        month: 'short',
+        day: 'numeric'
+      });
+      const qBadge =
+        s.quality === 'good'
+          ? '<span class="pill good">⭐ 베스트</span>'
+          : s.quality === 'miss'
+          ? '<span class="pill miss">미스</span>'
+          : '';
+      const cBadge = s.driveJsonId ? '<span class="pill cloud">☁️ Drive</span>' : '';
+      const distTxt = s.distance ? `${s.distance}m` : '';
+      const bsTxt = s.ballSpeed ? `${s.ballSpeed}m/s` : '';
+      const metaSub = [dateStr, distTxt, bsTxt, `템포 ${s.metrics?.tempoRatio ?? '-'}:1`]
+        .filter(Boolean)
+        .join(' · ');
+
+      return `
+        <div class="lib-item" data-id="${s.id}">
+          ${thumb ? `<img class="lib-thumb" src="${thumb}" alt="impact" />` : `<div class="lib-thumb"></div>`}
+          <div class="lib-info">
+            <div class="lib-title">${s.club} · ${s.ballFlight}</div>
+            <div class="lib-sub">${metaSub}</div>
+            <div class="lib-badges">${qBadge}${cBadge}</div>
+          </div>
+          <button class="lib-del" data-del="${s.id}" title="삭제">✕</button>
+        </div>`;
+    })
+    .join('');
+
+  listEl.querySelectorAll('.lib-item').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.lib-del')) return;
+      openSwingDetail(item.dataset.id);
+    });
+  });
+
+  listEl.querySelectorAll('.lib-del').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!confirm('이 스윙 기록을 기기에서 삭제할까요?')) return;
+      await deleteSwing(btn.dataset.del);
+      if (state.currentSwing?.id === btn.dataset.del) {
+        state.currentSwing = null;
+        $('analysis-result').classList.add('hidden');
+        $('upload-form-body').classList.remove('hidden');
+        $('btn-new-upload').classList.add('hidden');
+      }
+      renderLibrary();
+      showToast('삭제되었습니다.');
+    });
+  });
+}
+
+// --- Compare ---
+async function refreshCompareSelectors() {
+  state.swings = await getAllSwings();
+  const selA = $('compare-select-a');
+  const selB = $('compare-select-b');
+
+  if (state.swings.length < 2) {
+    $('compare-empty').classList.remove('hidden');
+    $('compare-body').classList.add('hidden');
+    selA.innerHTML = '';
+    selB.innerHTML = '';
+    return;
+  }
+
+  $('compare-empty').classList.add('hidden');
+  $('compare-body').classList.remove('hidden');
+
+  const opts = state.swings
+    .map((s) => {
+      const star = s.quality === 'good' ? '⭐ ' : s.quality === 'miss' ? '⚠️ ' : '';
+      const d = new Date(s.createdAt).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
+      return `<option value="${s.id}">${star}${s.club} · ${s.ballFlight} (${d})</option>`;
+    })
+    .join('');
+
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+
+  // Smart default: A = Best shot (if any), B = latest Miss shot (if any)
+  const good = state.swings.find((s) => s.quality === 'good');
+  const miss = state.swings.find((s) => s.quality === 'miss' && s.id !== good?.id);
+  selA.value = good ? good.id : state.swings[0].id;
+  selB.value = miss ? miss.id : state.swings.find((s) => s.id !== selA.value)?.id || state.swings[1].id;
+
+  await loadSelectedComparison();
+}
+
+async function loadSelectedComparison() {
+  const a = state.swings.find((s) => s.id === $('compare-select-a').value);
+  const b = state.swings.find((s) => s.id === $('compare-select-b').value);
+  if (!a || !b) return;
+  await comparator.loadPair(a, b);
+}
+
+// --- Google Drive Handlers ---
+async function handleDriveConnect() {
+  const clientId = $('setting-gdrive-client-id').value.trim();
+  const folder = $('setting-gdrive-folder').value.trim() || 'SwingLab_NASMO';
+  state.settings = saveSettings({ gdriveClientId: clientId, gdriveFolder: folder });
+
+  try {
+    await requestDriveAuth(clientId);
+    updateDriveStatusUI();
+    appendDriveLog(`Google 로그인 성공! 전용 폴더: ${folder}`);
+    showToast('구글 드라이브가 연결되었습니다.');
+  } catch (err) {
+    appendDriveLog(`오류: ${err.message}`);
+    showToast(err.message, 4000);
+  }
+}
+
+async function handleDriveSyncAll() {
+  if (!isDriveConnected()) {
+    await handleDriveConnect();
+    if (!isDriveConnected()) return;
+  }
+  try {
+    showToast('구글 드라이브와 동기화 중...');
+    const localSwings = await getAllSwings();
+    const res = await syncAllWithDrive({
+      folderName: state.settings.gdriveFolder || 'SwingLab_NASMO',
+      localSwings,
+      getVideoBlob,
+      saveSwingRecord,
+      onLog: appendDriveLog
+    });
+    state.swings = await getAllSwings();
+    renderLibrary();
+    showToast(`동기화 완료 (업로드 ${res.uploaded}, 불러오기 ${res.downloaded})`);
+  } catch (err) {
+    appendDriveLog(`동기화 오류: ${err.message}`);
+    showToast(err.message, 4500);
+  }
+}
+
+async function uploadCurrentToDrive(silent = false) {
+  const swing = state.currentSwing;
+  if (!swing) return;
+  if (!isDriveConnected()) {
+    if (!silent) {
+      showToast('설정 탭에서 구글 드라이브를 먼저 연결해 주세요.');
+      switchTab('settings');
+    }
+    return;
+  }
+  try {
+    if (!silent) showToast('구글 드라이브에 저장 중...');
+    const blob = await getVideoBlob(swing.id);
+    const info = await uploadSwingToDrive(
+      swing,
+      blob,
+      state.settings.gdriveFolder || 'SwingLab_NASMO',
+      appendDriveLog
+    );
+    Object.assign(swing, info);
+    await saveSwingRecord(swing);
+    state.swings = await getAllSwings();
+    if (!silent) showToast('구글 드라이브(SwingLab_NASMO) 저장 완료!');
+    const meta = $('res-meta').textContent;
+    if (!meta.includes('Drive')) $('res-meta').textContent = `${meta} · ☁️ Drive 저장됨`;
+  } catch (err) {
+    if (!silent) showToast(err.message, 4000);
+  }
+}
+
+// --- Initialization ---
+function initSettingsUI() {
+  $('setting-gdrive-client-id').value = state.settings.gdriveClientId || '';
+  $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
+  $('setting-gemini-key').value = state.settings.geminiKey || '';
+  $('setting-gemini-model').value = state.settings.geminiModel || 'gemini-2.5-flash';
+  $('setting-fps').value = String(state.settings.analysisFps || 20);
+  updateDriveStatusUI();
+}
+
+function bindEvents() {
+  // Bottom Nav
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // Quick Drive button in header
+  $('btn-drive-quick').addEventListener('click', () => {
+    if (isDriveConnected()) handleDriveSyncAll();
+    else switchTab('settings');
+  });
+
+  // Video file input
+  $('video-input').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    state.selectedFile = file;
+    $('file-label').textContent = `선택됨: ${file.name}`;
+    $('dropzone').classList.add('has-file');
+    $('btn-run-analysis').disabled = false;
+  });
+
+  $('btn-run-analysis').addEventListener('click', handleRunAnalysis);
+
+  $('btn-new-upload').addEventListener('click', () => {
+    stopPlayback();
+    $('upload-form-body').classList.remove('hidden');
+    $('btn-new-upload').classList.add('hidden');
+    $('upload-card').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // Player controls
+  $('btn-play-pause').addEventListener('click', () => {
+    if (state.playing) stopPlayback();
+    else startPlayback();
+  });
+
+  $('btn-step-prev').addEventListener('click', () => {
+    stopPlayback();
+    if (!state.currentSwing) return;
+    state.currentFrameIdx = Math.max(0, state.currentFrameIdx - 1);
+    $('frame-slider').value = String(state.currentFrameIdx);
+    renderCurrentStageFrame();
+  });
+
+  $('btn-step-next').addEventListener('click', () => {
+    stopPlayback();
+    if (!state.currentSwing) return;
+    state.currentFrameIdx = Math.min(state.currentSwing.frames.length - 1, state.currentFrameIdx + 1);
+    $('frame-slider').value = String(state.currentFrameIdx);
+    renderCurrentStageFrame();
+  });
+
+  $('frame-slider').addEventListener('input', (e) => {
+    stopPlayback();
+    state.currentFrameIdx = Number(e.target.value);
+    renderCurrentStageFrame();
+  });
+
+  $('btn-speed').addEventListener('click', () => {
+    const speeds = [0.25, 0.5, 1.0];
+    const nextIdx = (speeds.indexOf(state.playSpeed) + 1) % speeds.length;
+    state.playSpeed = speeds[nextIdx];
+    $('btn-speed').textContent = `${state.playSpeed}x`;
+    if (state.playing) {
+      stopPlayback();
+      startPlayback();
+    }
+  });
+
+  // Overlay toggles
+  document.querySelectorAll('.overlay-toggles input[data-ov]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      state.overlays[cb.dataset.ov] = cb.checked;
+      renderCurrentStageFrame();
+    });
+  });
+
+  // Star toggle (Best Shot marker)
+  $('btn-toggle-star').addEventListener('click', async () => {
+    if (!state.currentSwing) return;
+    state.currentSwing.quality = state.currentSwing.quality === 'good' ? 'normal' : 'good';
+    state.currentSwing.updatedAt = Date.now();
+    await saveSwingRecord(state.currentSwing);
+    $('btn-toggle-star').textContent = state.currentSwing.quality === 'good' ? '⭐' : '☆';
+    showToast(
+      state.currentSwing.quality === 'good'
+        ? '⭐ 베스트 기준 샷으로 지정되었습니다 (AI 코칭 시 자동 비교)'
+        : '베스트 샷 지정이 해제되었습니다.'
+    );
+  });
+
+  $('btn-upload-drive-one').addEventListener('click', () => uploadCurrentToDrive(false));
+  $('btn-run-ai').addEventListener('click', handleRunAiCoaching);
+
+  // Library filters & sync
+  $('filter-club').addEventListener('change', renderLibrary);
+  $('filter-quality').addEventListener('change', renderLibrary);
+  $('btn-sync-library').addEventListener('click', handleDriveSyncAll);
+
+  // Compare selectors
+  $('compare-select-a').addEventListener('change', loadSelectedComparison);
+  $('compare-select-b').addEventListener('change', loadSelectedComparison);
+
+  // Settings
+  $('btn-gdrive-connect').addEventListener('click', handleDriveConnect);
+  $('btn-gdrive-sync').addEventListener('click', handleDriveSyncAll);
+
+  $('btn-save-settings').addEventListener('click', () => {
+    state.settings = saveSettings({
+      gdriveClientId: $('setting-gdrive-client-id').value.trim(),
+      gdriveFolder: $('setting-gdrive-folder').value.trim() || 'SwingLab_NASMO',
+      geminiKey: $('setting-gemini-key').value.trim(),
+      geminiModel: $('setting-gemini-model').value,
+      analysisFps: Number($('setting-fps').value) || 20
+    });
+    showToast('설정이 저장되었습니다.');
+  });
+
+  $('setting-fps').addEventListener('change', () => {
+    state.settings = saveSettings({ analysisFps: Number($('setting-fps').value) || 20 });
+  });
+
+  // JSON Export / Import
+  $('btn-export-json').addEventListener('click', async () => {
+    const json = await exportAllSwingsJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `swinglab_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('JSON 백업 파일이 다운로드되었습니다.');
+  });
+
+  $('input-import-json').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const count = await importSwingsJson(txt);
+      state.swings = await getAllSwings();
+      showToast(`${count}건의 스윙 기록을 복원했습니다.`);
+    } catch (err) {
+      showToast(err.message, 4000);
+    }
+    e.target.value = '';
+  });
+}
+
+async function bootstrap() {
+  initSettingsUI();
+  comparator = new SwingComparator({
+    canvasA: $('compare-canvas-a'),
+    canvasB: $('compare-canvas-b'),
+    tagA: $('compare-tag-a'),
+    tagB: $('compare-tag-b'),
+    slider: $('cmp-slider'),
+    playBtn: $('cmp-play-pause'),
+    impactBtn: $('cmp-impact-btn'),
+    offsetLabel: $('cmp-offset-label'),
+    deltaTable: $('compare-delta-table')
+  });
+
+  bindEvents();
+  state.swings = await getAllSwings();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+bootstrap();
