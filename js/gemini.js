@@ -72,7 +72,18 @@ function explainGoogleError(status, errJson, rawText, keyTypeLabel, modelId) {
   return `[오류 ${status} · ${keyTypeLabel}] ${msg}`;
 }
 
-async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 6144, temperature = 0.4 }) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callGenerateContent({
+  apiKey,
+  model,
+  contents,
+  maxOutputTokens = 6144,
+  temperature = 0.4,
+  onStatus = null
+}) {
   const key = cleanApiKey(apiKey);
   if (!key) {
     throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
@@ -83,61 +94,76 @@ async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 
   const keyTypeLabel = isVertexExpressKey(key) ? 'Vertex Express(AQ.)' : 'AI Studio(AIza)';
 
   let lastErrorMsg = '';
+  let lastStatus = 0;
 
   for (const ep of candidates) {
-    const res = await fetch(ep.url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key
-      },
-      body: JSON.stringify({
-        contents,
-        generationConfig: {
-          temperature,
-          maxOutputTokens
-        }
-      })
-    });
+    // Up to 3 attempts on temporary 503/500/504 server overload with backoff
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await fetch(ep.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
+        body: JSON.stringify({
+          contents,
+          generationConfig: {
+            temperature,
+            maxOutputTokens
+          }
+        })
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      const cand = data?.candidates?.[0];
-      const parts = cand?.content?.parts || [];
-      // Filter out internal thinking parts (thought: true) and keep final visible text
-      const visibleText = parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      const fallbackText = parts
-        .filter((p) => typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      const text = visibleText || fallbackText;
-      if (!text) {
-        const reason = cand?.finishReason || data?.promptFeedback?.blockReason || 'UNKNOWN';
-        throw new Error(`응답은 성공했으나 텍스트가 비어 있습니다 (사유: ${reason}). 다시 시도하거나 다른 모델을 선택해 주세요.`);
+      if (res.ok) {
+        const data = await res.json();
+        const cand = data?.candidates?.[0];
+        const parts = cand?.content?.parts || [];
+        const visibleText = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+        const fallbackText = parts
+          .filter((p) => typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+        const text = visibleText || fallbackText;
+        if (!text) {
+          const reason = cand?.finishReason || data?.promptFeedback?.blockReason || 'UNKNOWN';
+          throw new Error(`응답은 성공했으나 텍스트가 비어 있습니다 (사유: ${reason}). 다시 시도하거나 다른 모델을 선택해 주세요.`);
+        }
+        return { text, endpointUsed: ep.label, modelUsed: modelId };
       }
-      return { text, endpointUsed: ep.label, modelUsed: modelId };
+
+      lastStatus = res.status;
+      const rawText = await res.text().catch(() => '');
+      let errJson = null;
+      try {
+        errJson = JSON.parse(rawText);
+      } catch {}
+
+      lastErrorMsg = explainGoogleError(res.status, errJson, rawText, ep.label, modelId);
+
+      // Temporary overload (503/500/504): wait and retry automatically
+      if ((res.status === 503 || res.status === 500 || res.status === 504) && attempt < 3) {
+        const waitMs = attempt === 1 ? 1600 : 3200;
+        onStatus?.(`Google 서버 일시 혼잡(${res.status}) — ${(waitMs / 1000).toFixed(1)}초 후 자동 재시도 (${attempt}/2)...`);
+        await sleep(waitMs);
+        continue;
+      }
+      break;
     }
 
-    const rawText = await res.text().catch(() => '');
-    let errJson = null;
-    try {
-      errJson = JSON.parse(rawText);
-    } catch {}
-
-    lastErrorMsg = explainGoogleError(res.status, errJson, rawText, ep.label, modelId);
-
     // Retry next endpoint version only on 404 or 403
-    if (res.status !== 404 && res.status !== 403) {
+    if (lastStatus !== 404 && lastStatus !== 403) {
       break;
     }
   }
 
-  throw new Error(lastErrorMsg || `${keyTypeLabel} 호출 실패`);
+  const err = new Error(lastErrorMsg || `${keyTypeLabel} 호출 실패`);
+  err.status = lastStatus;
+  throw err;
 }
 
 /**
@@ -225,7 +251,13 @@ export async function fetchAvailableGeminiModels(apiKey) {
   return models;
 }
 
-export async function requestAiCoaching({ apiKey, model = 'gemini-4-neon', swing, baselineSwing = null }) {
+export async function requestAiCoaching({
+  apiKey,
+  model = 'gemini-4-hydrogen',
+  swing,
+  baselineSwing = null,
+  onStatus = null
+}) {
   const m = swing.metrics;
   const baselineBlock = baselineSwing
     ? `
@@ -303,13 +335,41 @@ ${baselineBlock}
     }
   }
 
-  const res = await callGenerateContent({
-    apiKey,
-    model,
-    contents: [{ role: 'user', parts }],
-    maxOutputTokens: 6144,
-    temperature: 0.4
-  });
+  const primary = normalizeModelId(model);
+  const fallbackChain = [
+    primary,
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen'
+  ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
 
-  return res.text;
+  let lastErr = null;
+  for (let i = 0; i < fallbackChain.length; i++) {
+    const targetModel = fallbackChain[i];
+    if (i > 0) {
+      onStatus?.(`${primary} 서버 혼잡으로 예비 무료 모델(${targetModel})로 자동 전환 중...`);
+    }
+    try {
+      const res = await callGenerateContent({
+        apiKey,
+        model: targetModel,
+        contents: [{ role: 'user', parts }],
+        maxOutputTokens: 6144,
+        temperature: 0.4,
+        onStatus
+      });
+      if (i > 0) {
+        return `> 💡 *${primary} 일시 혼잡(503)으로 **${res.modelUsed}** 모델로 자동 분석했습니다.*\n\n${res.text}`;
+      }
+      return res.text;
+    } catch (err) {
+      lastErr = err;
+      // Only fall back to another model on 503/500/504/429/404
+      if (err.status && ![503, 500, 504, 429, 404].includes(err.status)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastErr || new Error('AI 코칭 요청에 실패했습니다.');
 }
