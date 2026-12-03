@@ -17,7 +17,7 @@ import {
   deleteSwing,
   exportAllSwingsJson,
   importSwingsJson
-} from './storage.js?v=102';
+} from './storage.js?v=103';
 import {
   isDriveConnected,
   requestDriveAuth,
@@ -810,11 +810,11 @@ function initSettingsUI() {
   $('setting-gdrive-client-id').value = state.settings.gdriveClientId || '';
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
 
-  // Preserve existing personal-key users smoothly if they haven't set a proxy URL yet
-  const initialMode =
-    state.settings.proxyUrl ? 'proxy' : state.settings.geminiKey ? 'personal' : state.settings.aiMode || 'proxy';
+  const defaultProxy = 'https://swinglab-ai-proxy.innorkc.workers.dev';
+  const savedProxy = state.settings.proxyUrl || defaultProxy;
+  const initialMode = state.settings.aiMode || (state.settings.geminiKey ? 'personal' : 'proxy');
   $('setting-ai-mode').value = initialMode;
-  $('setting-proxy-url').value = state.settings.proxyUrl || '';
+  $('setting-proxy-url').value = savedProxy;
   $('setting-access-code').value = state.settings.accessCode || '';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
   updateAiModeUI(initialMode);
