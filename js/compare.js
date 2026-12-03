@@ -2,8 +2,8 @@
  * Side-by-side synchronized swing comparator aligned at each shot's Impact frame.
  */
 
-import { drawSwingOverlay } from './overlay.js';
-import { getVideoBlob } from './storage.js';
+import { drawSwingOverlay } from './overlay.js?v=101';
+import { getVideoBlob } from './storage.js?v=101';
 
 export class SwingComparator {
   constructor(els) {
@@ -173,21 +173,26 @@ export class SwingComparator {
     this.els.playBtn.textContent = '⏸';
     if (this.offset >= this.maxOffset) this.offset = this.minOffset;
 
-    this.timer = setInterval(async () => {
+    const step = async () => {
+      if (!this.playing || !this.swingA || !this.swingB) return;
       this.offset++;
       if (this.offset > this.maxOffset) {
         this.offset = this.minOffset;
       }
       this.els.slider.value = String(this.offset);
       await this.renderCurrent();
-    }, 110);
+      if (this.playing) {
+        this.timer = setTimeout(step, 95);
+      }
+    };
+    this.timer = setTimeout(step, 95);
   }
 
   pause() {
     this.playing = false;
     this.els.playBtn.textContent = '▶';
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
   }
