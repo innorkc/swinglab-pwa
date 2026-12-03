@@ -44,7 +44,8 @@ function round1(n) {
 }
 
 /**
- * Build an occlusion-resistant, outlier-filtered, smoothed hand trajectory.
+ * Build an occlusion-resistant, multi-frame gap-interpolated, smoothly filtered hand trajectory.
+ * Prevents distorted/jagged hand paths when wrists pass behind the head, shoulders, or body.
  */
 export function buildCleanHandPath(frames) {
   const n = frames.length;
@@ -60,18 +61,34 @@ export function buildCleanHandPath(frames) {
     const rw = lm[LM.R_WRIST];
     const lv = lw.v ?? 1;
     const rv = rw.v ?? 1;
+    const wristDist = Math.hypot(lw.x - rw.x, lw.y - rw.y);
+    const shWidth = Math.max(0.05, Math.hypot(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x, lm[LM.L_SHOULDER].y - lm[LM.R_SHOULDER].y));
 
     let x, y;
     let occluded = false;
 
-    if (lv >= 0.45 && rv >= 0.45) {
+    // In golf, both hands grip the club together; if detected wrists split far apart (> 1.15x shoulder width),
+    // one wrist is almost certainly hallucinated behind the body -> trust the higher-visibility wrist!
+    if (wristDist > shWidth * 1.15) {
+      if (lv >= rv && lv >= 0.4) {
+        x = lw.x;
+        y = lw.y;
+      } else if (rv > lv && rv >= 0.4) {
+        x = rw.x;
+        y = rw.y;
+      } else {
+        x = (lw.x + rw.x) / 2;
+        y = (lw.y + rw.y) / 2;
+        occluded = true;
+      }
+    } else if (lv >= 0.5 && rv >= 0.5) {
       const wSum = lv + rv;
       x = (lw.x * lv + rw.x * rv) / wSum;
       y = (lw.y * lv + rw.y * rv) / wSum;
-    } else if (lv >= 0.45) {
+    } else if (lv >= 0.5) {
       x = lw.x;
       y = lw.y;
-    } else if (rv >= 0.45) {
+    } else if (rv >= 0.5) {
       x = rw.x;
       y = rw.y;
     } else {
@@ -83,18 +100,46 @@ export function buildCleanHandPath(frames) {
     pts.push({ x, y, occluded });
   }
 
-  const maxStep = 0.14;
+  // 1. Multi-frame occluded gap interpolation (smoothly bridges hands hidden behind head/body)
+  let i = 0;
+  while (i < n) {
+    if (!pts[i].occluded) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < n && pts[i].occluded) i++;
+    const end = i - 1;
+    const prevIdx = start - 1;
+    const nextIdx = i < n ? i : -1;
+
+    if (prevIdx >= 0 && nextIdx >= 0 && end - start <= 18) {
+      for (let k = start; k <= end; k++) {
+        const t = (k - prevIdx) / (nextIdx - prevIdx);
+        // Blend 75% smooth bridge + 25% raw hint so it follows the natural arc without collapsing inward
+        const bx = pts[prevIdx].x * (1 - t) + pts[nextIdx].x * t;
+        const by = pts[prevIdx].y * (1 - t) + pts[nextIdx].y * t;
+        pts[k] = {
+          x: bx * 0.78 + pts[k].x * 0.22,
+          y: by * 0.78 + pts[k].y * 0.22,
+          occluded: true
+        };
+      }
+    }
+  }
+
+  // 2. Outlier spike rejection (2 passes)
+  const maxStep = 0.11;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 1; i < n - 1; i++) {
-      const prev = pts[i - 1];
-      const cur = pts[i];
-      const next = pts[i + 1];
+    for (let k = 1; k < n - 1; k++) {
+      const prev = pts[k - 1];
+      const cur = pts[k];
+      const next = pts[k + 1];
       const dPrev = Math.hypot(cur.x - prev.x, cur.y - prev.y);
       const dNext = Math.hypot(cur.x - next.x, cur.y - next.y);
       const dSpan = Math.hypot(next.x - prev.x, next.y - prev.y);
-
-      if ((dPrev > maxStep && dNext > maxStep) || (cur.occluded && dPrev > 0.08 && dSpan < dPrev)) {
-        pts[i] = {
+      if ((dPrev > maxStep && dNext > maxStep) || (dPrev > 0.06 && dNext > 0.06 && dSpan < dPrev * 0.9)) {
+        pts[k] = {
           x: (prev.x + next.x) / 2,
           y: (prev.y + next.y) / 2,
           occluded: cur.occluded
@@ -103,11 +148,29 @@ export function buildCleanHandPath(frames) {
     }
   }
 
-  return pts.map((p, i) => {
-    if (i === 0 || i === n - 1) return p;
+  // 3. 5-point Gaussian smoothing [0.12, 0.22, 0.32, 0.22, 0.12] for a clean, pro-grade hand arc
+  return pts.map((p, idx) => {
+    if (idx < 2 || idx > n - 3) {
+      if (idx === 0 || idx === n - 1) return p;
+      return {
+        x: pts[idx - 1].x * 0.25 + p.x * 0.5 + pts[idx + 1].x * 0.25,
+        y: pts[idx - 1].y * 0.25 + p.y * 0.5 + pts[idx + 1].y * 0.25,
+        occluded: p.occluded
+      };
+    }
     return {
-      x: pts[i - 1].x * 0.25 + p.x * 0.5 + pts[i + 1].x * 0.25,
-      y: pts[i - 1].y * 0.25 + p.y * 0.5 + pts[i + 1].y * 0.25,
+      x:
+        pts[idx - 2].x * 0.12 +
+        pts[idx - 1].x * 0.22 +
+        p.x * 0.32 +
+        pts[idx + 1].x * 0.22 +
+        pts[idx + 2].x * 0.12,
+      y:
+        pts[idx - 2].y * 0.12 +
+        pts[idx - 1].y * 0.22 +
+        p.y * 0.32 +
+        pts[idx + 1].y * 0.22 +
+        pts[idx + 2].y * 0.12,
       occluded: p.occluded
     };
   });
@@ -355,19 +418,25 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
     Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
   );
 
-  const backswingFrames = Math.max(3, topIdx - startMoveIdx);
-  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
+  const backswingTime = Math.max(0.15, frames[topIdx].time - frames[startMoveIdx].time);
+  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + 3);
   if (overridePhases?.impact == null) {
+    // Use TIME-based search window (works accurately even with variable 20fps + 60fps timestamps!)
+    const maxImpTime = frames[topIdx].time + Math.max(0.55, backswingTime * 0.95);
     const impSearchStart = Math.min(n - 2, topIdx + 2);
-    const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.15)));
-    let bestImpScore = -Infinity;
+    let impSearchEnd = impSearchStart;
+    while (impSearchEnd < n - 2 && frames[impSearchEnd].time <= maxImpTime) impSearchEnd++;
 
+    // Find the bottom of the hand arc (max handY) after Top, refined by address-X crossing & forward speed
+    let bestImpScore = -Infinity;
     for (let i = impSearchStart; i <= impSearchEnd; i++) {
+      const dtStep = Math.max(0.01, frames[i].time - frames[i - 1].time);
+      const fwdSpeed = ((handX[i] - handX[i - 1]) * targetDir) / (refScale * dtStep);
       const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / refScale;
       const dxFromAddr = Math.abs(handX[i] - handX[addressIdx]) / refScale;
-      const fwdVel = ((handX[i] - handX[Math.max(0, i - 1)]) * targetDir) / refScale;
-      const lowBonus = handY[i] / refScale;
-      const score = lowBonus * 0.8 - dyFromAddr * 1.3 - dxFromAddr * 0.9 + fwdVel * 1.1;
+      const lowArc = (handY[i] - handY[topIdx]) / refScale;
+      // Strongly prefer bottom of arc near address X & Y while moving toward target
+      const score = lowArc * 1.4 - dyFromAddr * 1.5 - dxFromAddr * 1.2 + Math.min(4, Math.max(0, fwdSpeed)) * 0.35;
       if (score > bestImpScore) {
         bestImpScore = score;
         impactIdx = i;
@@ -514,19 +583,20 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
     Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
   );
 
-  // Impact (DTL): hands drop back to lowest point near address height after Top
-  const backswingFrames = Math.max(3, topIdx - startMoveIdx);
-  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
+  // Impact (DTL): time-based search for bottom of hand arc (max handY) after Top
+  const backswingTime = Math.max(0.15, frames[topIdx].time - frames[startMoveIdx].time);
+  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + 3);
   if (overridePhases?.impact == null) {
+    const maxImpTime = frames[topIdx].time + Math.max(0.55, backswingTime * 0.95);
     const impSearchStart = Math.min(n - 2, topIdx + 2);
-    const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.15)));
-    let bestImpScore = -Infinity;
+    let impSearchEnd = impSearchStart;
+    while (impSearchEnd < n - 2 && frames[impSearchEnd].time <= maxImpTime) impSearchEnd++;
 
+    let bestImpScore = -Infinity;
     for (let i = impSearchStart; i <= impSearchEnd; i++) {
       const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / torsoScale;
-      const lowBonus = handY[i] / torsoScale;
-      const downSpeed = (handY[i] - handY[Math.max(0, i - 1)]) / torsoScale;
-      const score = lowBonus * 1.1 - dyFromAddr * 1.0 + Math.max(0, downSpeed) * 0.5;
+      const lowArc = (handY[i] - handY[topIdx]) / torsoScale;
+      const score = lowArc * 1.5 - dyFromAddr * 1.4;
       if (score > bestImpScore) {
         bestImpScore = score;
         impactIdx = i;
