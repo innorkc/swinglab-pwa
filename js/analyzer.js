@@ -118,10 +118,10 @@ async function seekVideo(video, timeSec) {
  * @param {object} options - { fps: 20, maxDuration: 8, onProgress }
  */
 export async function analyzeVideoFile(videoBlob, options = {}) {
-  const fps = Number(options.fps) || 30;
-  // Allow up to ~6 seconds at chosen FPS (capped at 360 frames for mobile memory safety)
-  const maxFrames = options.maxFrames || Math.min(360, Math.max(140, fps * 6));
-  const modelType = options.poseModel || 'full';
+  const fps = 60;
+  // Standardize on 60fps + Heavy model (up to 360 frames = 6 full seconds at 60fps)
+  const maxFrames = options.maxFrames || 360;
+  const modelType = 'heavy';
   const onProgress = options.onProgress;
 
   const landmarker = await initPoseLandmarker(onProgress, modelType);
