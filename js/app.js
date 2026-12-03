@@ -2,7 +2,7 @@
  * SwingLab main application controller.
  */
 
-import { analyzeVideoFile } from './analyzer.js?v=19';
+import { analyzeVideoFile } from './analyzer.js?v=20';
 import { computeSwingMetrics, getPhaseLabel } from './metrics.js?v=18';
 import { drawSwingOverlay } from './overlay.js?v=16';
 import { SwingComparator } from './compare.js?v=16';
@@ -177,8 +177,8 @@ async function handleRunAnalysis() {
     const handedness = $('input-handed').value;
     const requestedView = $('input-view').value || 'auto';
     const rawResult = await analyzeVideoFile(file, {
-      fps: state.settings.analysisFps || 20,
-      poseModel: state.settings.poseModel || 'full',
+      fps: 60,
+      poseModel: 'heavy',
       onProgress: setProgress
     });
 
@@ -756,8 +756,6 @@ function initSettingsUI() {
     modelSel.prepend(opt);
   }
   modelSel.value = savedModel;
-  $('setting-pose-model').value = state.settings.poseModel || 'full';
-  $('setting-fps').value = String(state.settings.analysisFps || 20);
   updateDriveStatusUI();
 }
 
@@ -1006,19 +1004,11 @@ function bindEvents() {
       gdriveClientId: $('setting-gdrive-client-id').value.trim(),
       gdriveFolder: $('setting-gdrive-folder').value.trim() || 'SwingLab_NASMO',
       geminiKey: cleanedKey,
-      geminiModel: $('setting-gemini-model').value || 'gemini-4-neon',
-      analysisFps: Number($('setting-fps').value) || 20
+      geminiModel: $('setting-gemini-model').value || 'gemini-4-hydrogen',
+      poseModel: 'heavy',
+      analysisFps: 60
     });
     showToast('설정이 저장되었습니다.');
-  });
-
-  $('setting-pose-model').addEventListener('change', () => {
-    state.settings = saveSettings({ poseModel: $('setting-pose-model').value });
-    showToast(
-      state.settings.poseModel === 'heavy'
-        ? 'Heavy 최고정밀 모델로 변경되었습니다.'
-        : 'Full 균형 모델로 변경되었습니다.'
-    );
   });
 
   $('btn-force-update').addEventListener('click', async () => {
@@ -1057,10 +1047,6 @@ function bindEvents() {
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
     $('btn-install-pwa').classList.add('hidden');
-  });
-
-  $('setting-fps').addEventListener('change', () => {
-    state.settings = saveSettings({ analysisFps: Number($('setting-fps').value) || 20 });
   });
 
   // JSON Export / Import
