@@ -72,7 +72,7 @@ function explainGoogleError(status, errJson, rawText, keyTypeLabel, modelId) {
   return `[오류 ${status} · ${keyTypeLabel}] ${msg}`;
 }
 
-async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 1600, temperature = 0.4 }) {
+async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 6144, temperature = 0.4 }) {
   const key = cleanApiKey(apiKey);
   if (!key) {
     throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
@@ -102,9 +102,23 @@ async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 
 
     if (res.ok) {
       const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim();
+      const cand = data?.candidates?.[0];
+      const parts = cand?.content?.parts || [];
+      // Filter out internal thinking parts (thought: true) and keep final visible text
+      const visibleText = parts
+        .filter((p) => !p.thought && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      const fallbackText = parts
+        .filter((p) => typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      const text = visibleText || fallbackText;
       if (!text) {
-        throw new Error('응답은 성공했으나 텍스트가 비어 있습니다.');
+        const reason = cand?.finishReason || data?.promptFeedback?.blockReason || 'UNKNOWN';
+        throw new Error(`응답은 성공했으나 텍스트가 비어 있습니다 (사유: ${reason}). 다시 시도하거나 다른 모델을 선택해 주세요.`);
       }
       return { text, endpointUsed: ep.label, modelUsed: modelId };
     }
@@ -157,7 +171,7 @@ export async function testGeminiConnection({ apiKey, model = 'gemini-4-hydrogen'
         apiKey: key,
         model: candidate,
         contents: [{ role: 'user', parts: [{ text: '연결 테스트입니다. "OK"라고만 답하세요.' }] }],
-        maxOutputTokens: 32,
+        maxOutputTokens: 512,
         temperature: 0
       });
       return result;
@@ -293,7 +307,7 @@ ${baselineBlock}
     apiKey,
     model,
     contents: [{ role: 'user', parts }],
-    maxOutputTokens: 1600,
+    maxOutputTokens: 6144,
     temperature: 0.4
   });
 
