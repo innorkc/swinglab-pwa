@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
   gdriveFolder: 'SwingLab_NASMO',
   geminiKey: '',
   geminiModel: 'gemini-2.5-flash',
+  poseModel: 'full',
   analysisFps: 20
 };
 
