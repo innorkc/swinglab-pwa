@@ -21,7 +21,7 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>SwingLab</h1>
-        <span class="badge-sub">정면·후면 자동 · v19</span>
+        <span class="badge-sub">정면·후면 자동 · v20</span>
       </div>
       <div class="header-actions" style="display:flex;gap:6px;align-items:center;">
         <button id="btn-install-pwa" class="chip-btn hidden" title="앱 설치" style="border-color:var(--accent);color:var(--accent);">
@@ -363,23 +363,12 @@
         <!-- Analysis & Backup Card -->
         <div class="card">
           <div class="card-head">
-            <h2>⚙️ 분석 옵션 및 백업</h2>
+            <h2>⚙️ 분석 엔진 및 백업</h2>
+            <span class="status-pill connected">Heavy · 60fps 고정</span>
           </div>
-          <div class="field full">
-            <label for="setting-pose-model">관절 인식 모델 (저화질 영상은 Heavy 권장)</label>
-            <select id="setting-pose-model">
-              <option value="full" selected>Full (균형 · 빠르고 정확)</option>
-              <option value="heavy">Heavy (저화질·어두운 영상 최고정밀 · 약간 느림)</option>
-            </select>
-          </div>
-          <div class="field full">
-            <label for="setting-fps">분석 샘플링 속도 (나스모 60fps 대응)</label>
-            <select id="setting-fps">
-              <option value="20">20 fps (빠른 분석)</option>
-              <option value="30" selected>30 fps (균형 · 추천)</option>
-              <option value="60">60 fps (초정밀 · 원본 60FPS 임팩트 전체 분석)</option>
-            </select>
-          </div>
+          <p class="hint">
+            모든 영상의 측정 일관성을 위해 <strong>MediaPipe Heavy 최고정밀 모델 + 60fps</strong> 단일 기준으로 고정 분석합니다.
+          </p>
           <div class="btn-row">
             <button id="btn-export-json" class="secondary-btn">JSON 백업 내보내기</button>
             <label class="secondary-btn file-btn" for="input-import-json">JSON 복원</label>
@@ -401,7 +390,7 @@
             <li>하단 <strong>공유 버튼(□↑) → 홈 화면에 추가</strong>를 선택합니다.</li>
           </ol>
           <div class="btn-row" style="margin-top:12px;">
-            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v19)</button>
+            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v20)</button>
           </div>
         </div>
       </section>
@@ -431,6 +420,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=19"></script>
+  <script type="module" src="./js/app.js?v=20"></script>
 </body>
 </html>
