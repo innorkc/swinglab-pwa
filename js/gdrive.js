@@ -4,6 +4,8 @@
  * Stores each swing inside a dedicated folder (default: SwingLab_NASMO).
  */
 
+import { sanitizeSwingRecord } from './storage.js?v=101';
+
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
@@ -63,7 +65,8 @@ async function driveFetch(url, options = {}) {
 export async function ensureSwingFolder(folderName = 'SwingLab_NASMO') {
   if (cachedFolderId) return cachedFolderId;
 
-  const safeName = folderName.replace(/'/g, "\\'");
+  const cleanFolder = String(folderName || 'SwingLab_NASMO').trim().slice(0, 80) || 'SwingLab_NASMO';
+  const safeName = cleanFolder.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const q = encodeURIComponent(
     `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
   );
@@ -80,7 +83,7 @@ export async function ensureSwingFolder(folderName = 'SwingLab_NASMO') {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      name: folderName,
+      name: cleanFolder,
       mimeType: 'application/vnd.google-apps.folder'
     })
   });
@@ -181,8 +184,9 @@ export async function syncAllWithDrive({
   }
 
   // 2. List remote swing JSON files in the folder
+  const safeFolderId = String(folderId).replace(/[^\w-]/g, '');
   const q = encodeURIComponent(
-    `'${folderId}' in parents and mimeType='application/json' and trashed=false`
+    `'${safeFolderId}' in parents and mimeType='application/json' and trashed=false`
   );
   const listRes = await driveFetch(`${DRIVE_API}/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=100`);
   const listData = await listRes.json();
@@ -194,11 +198,14 @@ export async function syncAllWithDrive({
     const id = rf.name.replace(/^swing_/, '').replace(/\.json$/, '');
     if (!localMap.has(id)) {
       onLog?.(`Drive에서 스윙 불러오는 중: ${rf.name}...`);
-      const fileRes = await driveFetch(`${DRIVE_API}/files/${rf.id}?alt=media`);
-      const remoteRecord = await fileRes.json();
-      remoteRecord.driveJsonId = rf.id;
-      await saveSwingRecord(remoteRecord);
-      downloaded++;
+      const fileRes = await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(rf.id)}?alt=media`);
+      const rawRecord = await fileRes.json();
+      const cleanRecord = sanitizeSwingRecord(rawRecord);
+      if (cleanRecord) {
+        cleanRecord.driveJsonId = rf.id;
+        await saveSwingRecord(cleanRecord);
+        downloaded++;
+      }
     }
   }
 
