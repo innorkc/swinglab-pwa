@@ -10,7 +10,7 @@ const DEFAULT_SETTINGS = {
   gdriveClientId: '',
   gdriveFolder: 'SwingLab_NASMO',
   geminiKey: '',
-  geminiModel: 'gemini-4-hydrogen',
+  geminiModel: 'gemini-4-neon',
   poseModel: 'full',
   analysisFps: 20
 };
