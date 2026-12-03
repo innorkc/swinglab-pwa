@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=13';
+} from './gemini.js?v=14';
 
 // --- App State ---
 const state = {
