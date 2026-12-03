@@ -119,7 +119,6 @@ async function seekVideo(video, timeSec) {
  * Cuts analysis time by 3~4x while preserving full 60fps precision at Impact and tracking through Finish.
  */
 export async function analyzeVideoFile(videoBlob, options = {}) {
-  const baseFps = 18;
   const denseFps = 60;
   const modelType = 'heavy';
   const onProgress = options.onProgress;
@@ -182,48 +181,59 @@ export async function analyzeVideoFile(videoBlob, options = {}) {
     return { time: Math.round(t * 1000) / 1000, landmarks };
   };
 
-  // --- PASS 1: Full-video scan at 18fps (covers Address -> Finish) ---
-  const baseCount = Math.min(110, Math.max(18, Math.floor(duration * baseFps)));
+  // --- PASS 1: Full-video scan at 20fps (covers Address -> Finish) ---
+  const baseFps = 20;
+  const baseCount = Math.min(120, Math.max(20, Math.floor(duration * baseFps)));
   const baseDt = duration / baseCount;
   const pass1 = [];
 
   for (let i = 0; i < baseCount; i++) {
     const t = Math.min(duration - 0.02, i * baseDt);
     pass1.push(await detectAtTime(t));
-    const pct = 22 + Math.round(((i + 1) / baseCount) * 48);
+    const pct = 22 + Math.round(((i + 1) / baseCount) * 44);
     onProgress?.(`1단계 전체 스캔 중... (${i + 1}/${baseCount})`, pct);
     if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
   }
 
-  // Locate peak hand-speed window (Downswing -> Impact -> Follow-through) for 60fps refinement
+  // Locate real Downswing/Impact window: highest hand speed while hands are in the lower swing zone
+  // (avoids locking onto occluded wrist glitches behind the head at Top or Finish!)
+  const firstValid = pass1.find((f) => f.landmarks)?.landmarks;
+  const addrHandY = firstValid ? (firstValid[15].y + firstValid[16].y) / 2 : 0.65;
   let peakSpeedIdx = Math.floor(pass1.length * 0.5);
-  let maxSpd = -1;
+  let maxImpactScore = -1;
+
   for (let i = 1; i < pass1.length; i++) {
     const prev = pass1[i - 1].landmarks;
     const cur = pass1[i].landmarks;
     if (!prev || !cur) continue;
+    const vis = Math.max(cur[15].v ?? 0, cur[16].v ?? 0);
+    if (vis < 0.35) continue;
+
     const phx = (prev[15].x + prev[16].x) / 2;
     const phy = (prev[15].y + prev[16].y) / 2;
     const chx = (cur[15].x + cur[16].x) / 2;
     const chy = (cur[15].y + cur[16].y) / 2;
     const spd = Math.hypot(chx - phx, chy - phy);
-    if (spd > maxSpd) {
-      maxSpd = spd;
+    // Favor frames where hands are near/below mid-torso (impact height), not high above head
+    const lowWeight = chy >= addrHandY - 0.16 ? 1.4 : 0.4;
+    const score = spd * lowWeight;
+    if (score > maxImpactScore) {
+      maxImpactScore = score;
       peakSpeedIdx = i;
     }
   }
 
+  // Widen 60fps refinement window to 1.1s (-0.55s ~ +0.55s) so Transition -> Impact -> Follow-through are all 60fps
   const peakTime = pass1[peakSpeedIdx]?.time ?? duration * 0.5;
-  const denseStart = Math.max(0.02, peakTime - 0.35);
-  const denseEnd = Math.min(duration - 0.02, peakTime + 0.45);
+  const denseStart = Math.max(0.02, peakTime - 0.55);
+  const denseEnd = Math.min(duration - 0.02, peakTime + 0.55);
   const denseDt = 1 / denseFps;
 
-  // Build extra 60fps timestamps that aren't already within 8ms of Pass 1
   const existingTimes = pass1.map((f) => f.time);
   const extraTimes = [];
   for (let t = denseStart; t <= denseEnd; t += denseDt) {
     const rounded = Math.round(t * 1000) / 1000;
-    if (!existingTimes.some((et) => Math.abs(et - rounded) < 0.008)) {
+    if (!existingTimes.some((et) => Math.abs(et - rounded) < 0.007)) {
       extraTimes.push(rounded);
     }
   }
@@ -232,7 +242,7 @@ export async function analyzeVideoFile(videoBlob, options = {}) {
   const pass2 = [];
   for (let i = 0; i < extraTimes.length; i++) {
     pass2.push(await detectAtTime(extraTimes[i]));
-    const pct = 70 + Math.round(((i + 1) / Math.max(1, extraTimes.length)) * 24);
+    const pct = 66 + Math.round(((i + 1) / Math.max(1, extraTimes.length)) * 28);
     onProgress?.(`2단계 임팩트 60fps 초정밀 보강 중... (${i + 1}/${extraTimes.length})`, pct);
     if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
   }
