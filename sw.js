@@ -1,4 +1,4 @@
-const CACHE_NAME = 'swinglab-v10';
+const CACHE_NAME = 'swinglab-v11';
 const ASSETS = [
   './',
   './index.html',
