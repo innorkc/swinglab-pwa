@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js';
+} from './gemini.js?v=13';
 
 // --- App State ---
 const state = {
@@ -943,6 +943,20 @@ function bindEvents() {
         ? 'Heavy 최고정밀 모델로 변경되었습니다.'
         : 'Full 균형 모델로 변경되었습니다.'
     );
+  });
+
+  $('btn-force-update').addEventListener('click', async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {}
+    window.location.href = `${window.location.pathname}?t=${Date.now()}`;
   });
 
   $('setting-fps').addEventListener('change', () => {
