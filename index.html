@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SwingLab" />
+  <meta name="theme-color" content="#0b1116" />
+  <title>SwingLab — 나스모 정면 스윙 분석</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>SwingLab</h1>
+        <span class="badge-sub">정면 NASMO</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-drive-quick" class="chip-btn" title="구글 드라이브 동기화">
+          <span class="sync-dot" id="drive-status-dot"></span>
+          <span id="drive-status-text">Drive 미연결</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="app-main">
+      <!-- TAB 1: ANALYZE -->
+      <section id="tab-analyze" class="tab-panel active">
+        <!-- Upload & Metadata Form Card -->
+        <div class="card" id="upload-card">
+          <div class="card-head">
+            <h2>나스모 정면 영상 분석</h2>
+            <button id="btn-new-upload" class="text-btn hidden">새 영상 올리기</button>
+          </div>
+
+          <div id="upload-form-body">
+            <label class="dropzone" for="video-input" id="dropzone">
+              <input type="file" id="video-input" accept="video/*,.mp4,.mov" hidden />
+              <div class="dropzone-icon">🎬</div>
+              <div class="dropzone-title" id="file-label">나스모 정면 영상 선택</div>
+              <div class="dropzone-sub">아이폰 사진 앱에서 골프존 나스모 영상 선택 (MP4 / MOV)</div>
+            </label>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="input-club">클럽</label>
+                <select id="input-club">
+                  <option value="드라이버">드라이버 (1W)</option>
+                  <option value="우드/유틸">우드 / 유틸</option>
+                  <option value="롱아이언(4-6I)">롱아이언 (4-6I)</option>
+                  <option value="미들아이언(7-8I)" selected>미들아이언 (7-8I)</option>
+                  <option value="숏아이언(9I-PW)">숏아이언 (9I-PW)</option>
+                  <option value="웨지">웨지 (AW/SW)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="input-flight">구질 (골프존 결과)</label>
+                <select id="input-flight">
+                  <option value="스트레이트">스트레이트 (정타)</option>
+                  <option value="페이드">페이드</option>
+                  <option value="드로우">드로우</option>
+                  <option value="슬라이스">슬라이스</option>
+                  <option value="푸시">푸시 (우측 밀림)</option>
+                  <option value="푸시 슬라이스">푸시 슬라이스</option>
+                  <option value="풀">풀 (좌측 당김)</option>
+                  <option value="훅">훅 / 개훅</option>
+                  <option value="뒤땅/탑핑">뒤땅 / 탑핑</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="input-quality">샷 평가</label>
+                <select id="input-quality">
+                  <option value="miss">미스 샷 (원인 분석)</option>
+                  <option value="normal" selected>보통 샷</option>
+                  <option value="good">⭐ 베스트 샷 (기준)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="input-distance">비거리 (m)</label>
+                <input type="number" id="input-distance" placeholder="예: 155" inputmode="decimal" />
+              </div>
+              <div class="field">
+                <label for="input-ballspeed">볼스피드 (m/s)</label>
+                <input type="number" step="0.1" id="input-ballspeed" placeholder="예: 54.2" inputmode="decimal" />
+              </div>
+              <div class="field">
+                <label for="input-handed">스윙 방향</label>
+                <select id="input-handed">
+                  <option value="right">오른손잡이</option>
+                  <option value="left">왼손잡이</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field full">
+              <label for="input-memo">느낌 / 메모 (선택)</label>
+              <input type="text" id="input-memo" placeholder="예: 다운스윙 때 상체가 급하게 덤빈 느낌" />
+            </div>
+
+            <button id="btn-run-analysis" class="primary-btn" disabled>
+              정면 관절 분석 시작
+            </button>
+
+            <div id="analysis-progress" class="progress-wrap hidden">
+              <div class="progress-head">
+                <span id="progress-label">MediaPipe 모델 불러오는 중...</span>
+                <span id="progress-pct">0%</span>
+              </div>
+              <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Analysis Result View -->
+        <div id="analysis-result" class="hidden">
+          <!-- Player + Overlay Card -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 id="res-title">7번 아이언 · 스트레이트</h2>
+                <div class="meta-line" id="res-meta"></div>
+              </div>
+              <div class="action-row">
+                <button id="btn-toggle-star" class="icon-btn" title="베스트 샷 표시">☆</button>
+                <button id="btn-upload-drive-one" class="icon-btn" title="구글 드라이브 저장">☁️</button>
+              </div>
+            </div>
+
+            <div class="stage-wrap">
+              <video id="analysis-video" playsinline webkit-playsinline muted preload="auto" class="hidden-video"></video>
+              <canvas id="analysis-canvas" class="stage-canvas"></canvas>
+              <div class="phase-pill" id="current-phase-pill">어드레스</div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div class="player-controls">
+              <button id="btn-play-pause" class="ctrl-btn">▶</button>
+              <button id="btn-step-prev" class="ctrl-btn">◀</button>
+              <input type="range" id="frame-slider" min="0" max="100" value="0" class="frame-slider" />
+              <button id="btn-step-next" class="ctrl-btn">▶|</button>
+              <button id="btn-speed" class="ctrl-btn speed-btn">0.5x</button>
+            </div>
+            <div class="frame-info-row">
+              <span id="frame-counter">프레임 0 / 0</span>
+              <span id="time-counter">0.00s</span>
+            </div>
+
+            <!-- Phase Quick Jump Buttons -->
+            <div class="phase-jump-row" id="phase-jump-row"></div>
+
+            <!-- Overlay Toggles -->
+            <div class="overlay-toggles">
+              <label class="toggle-chip"><input type="checkbox" data-ov="skeleton" checked /> 관절</label>
+              <label class="toggle-chip"><input type="checkbox" data-ov="headBox" checked /> 머리박스</label>
+              <label class="toggle-chip"><input type="checkbox" data-ov="spine" checked /> 척추선</label>
+              <label class="toggle-chip"><input type="checkbox" data-ov="hipLine" checked /> 골반선</label>
+              <label class="toggle-chip"><input type="checkbox" data-ov="handPath" checked /> 손궤적</label>
+            </div>
+          </div>
+
+          <!-- 4-Keyframe Strip -->
+          <div class="card">
+            <div class="card-head">
+              <h3>핵심 4구간 스냅샷</h3>
+              <span class="hint">터치하면 해당 프레임으로 이동</span>
+            </div>
+            <div class="keyframe-grid" id="keyframe-grid"></div>
+          </div>
+
+          <!-- Quantitative Face-On Metrics -->
+          <div class="card">
+            <div class="card-head">
+              <h3>정면 스윙 정량 지표</h3>
+              <span class="hint">어드레스 기준 자동 계산</span>
+            </div>
+            <div class="metrics-grid" id="metrics-grid"></div>
+          </div>
+
+          <!-- AI Coaching Card -->
+          <div class="card">
+            <div class="card-head">
+              <h3>🤖 AI 구질·스윙 심층 코칭</h3>
+              <button id="btn-run-ai" class="small-primary-btn">AI 코칭 받기</button>
+            </div>
+            <p class="hint" id="ai-hint">
+              핵심 구간 4장 + 정량 지표 + 구질 정보를 Gemini에 전달해 원인 분석과 교정 드릴을 생성합니다.
+              (베스트 샷이 저장되어 있으면 자동으로 비교 분석합니다)
+            </p>
+            <div id="ai-loading" class="ai-loading hidden">Gemini가 스윙 구간과 구질을 교차 분석하는 중...</div>
+            <div id="ai-output" class="ai-output hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIBRARY -->
+      <section id="tab-library" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h2>내 스윙 라이브러리</h2>
+            <button id="btn-sync-library" class="small-btn">☁️ Drive 동기화</button>
+          </div>
+          <div class="filter-row">
+            <select id="filter-club">
+              <option value="all">모든 클럽</option>
+              <option value="드라이버">드라이버</option>
+              <option value="우드/유틸">우드/유틸</option>
+              <option value="롱아이언(4-6I)">롱아이언</option>
+              <option value="미들아이언(7-8I)">미들아이언</option>
+              <option value="숏아이언(9I-PW)">숏아이언</option>
+              <option value="웨지">웨지</option>
+            </select>
+            <select id="filter-quality">
+              <option value="all">모든 샷</option>
+              <option value="good">⭐ 베스트 샷</option>
+              <option value="miss">⚠️ 미스 샷</option>
+              <option value="normal">보통 샷</option>
+            </select>
+          </div>
+          <div id="library-list" class="library-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: COMPARE -->
+      <section id="tab-compare" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h2>잘 맞은 샷 vs 미스 샷 비교</h2>
+            <span class="hint">임팩트 기준 자동 동기화</span>
+          </div>
+          <div class="compare-selectors">
+            <div class="field">
+              <label for="compare-select-a">기준 샷 (A)</label>
+              <select id="compare-select-a"></select>
+            </div>
+            <div class="field">
+              <label for="compare-select-b">비교 샷 (B)</label>
+              <select id="compare-select-b"></select>
+            </div>
+          </div>
+
+          <div id="compare-empty" class="empty-state">
+            비교하려면 최소 2개 이상의 스윙을 분석해 저장해 주세요.
+          </div>
+
+          <div id="compare-body" class="hidden">
+            <div class="compare-stages">
+              <div class="compare-pane">
+                <div class="pane-tag tag-a" id="compare-tag-a">A</div>
+                <canvas id="compare-canvas-a" class="compare-canvas"></canvas>
+              </div>
+              <div class="compare-pane">
+                <div class="pane-tag tag-b" id="compare-tag-b">B</div>
+                <canvas id="compare-canvas-b" class="compare-canvas"></canvas>
+              </div>
+            </div>
+
+            <div class="player-controls">
+              <button id="cmp-play-pause" class="ctrl-btn">▶</button>
+              <input type="range" id="cmp-slider" min="-30" max="20" value="0" class="frame-slider" />
+              <button id="cmp-impact-btn" class="ctrl-btn speed-btn">임팩트</button>
+            </div>
+            <div class="frame-info-row">
+              <span id="cmp-offset-label">임팩트 기준 오프셋: 0 프레임</span>
+              <span>A/B 동시 동기화</span>
+            </div>
+
+            <h3 class="sub-heading">정량 지표 차이 (B − A)</h3>
+            <div id="compare-delta-table" class="delta-table"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <!-- Google Drive Card -->
+        <div class="card">
+          <div class="card-head">
+            <h2>☁️ 구글 드라이브 연동</h2>
+            <span class="status-pill" id="settings-drive-badge">미연결</span>
+          </div>
+          <p class="hint">
+            구글 드라이브에 <code>SwingLab_NASMO</code> 폴더를 자동 생성해 영상과 분석 데이터를 보관합니다.
+            서버를 거치지 않고 내 폰에서 구글 드라이브로 직접 저장됩니다.
+          </p>
+          <div class="field full">
+            <label for="setting-gdrive-client-id">Google OAuth Client ID (웹 애플리케이션)</label>
+            <input type="text" id="setting-gdrive-client-id" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+          </div>
+          <div class="field full">
+            <label for="setting-gdrive-folder">저장 폴더명</label>
+            <input type="text" id="setting-gdrive-folder" value="SwingLab_NASMO" />
+          </div>
+          <div class="btn-row">
+            <button id="btn-gdrive-connect" class="primary-btn">Google 로그인 및 연결</button>
+            <button id="btn-gdrive-sync" class="secondary-btn" disabled>지금 동기화</button>
+          </div>
+          <div id="gdrive-log" class="log-box hidden"></div>
+        </div>
+
+        <!-- Gemini API Card -->
+        <div class="card">
+          <div class="card-head">
+            <h2>🤖 Gemini AI 코칭 설정</h2>
+          </div>
+          <p class="hint">
+            Google AI Studio에서 발급받은 개인 Gemini API 키를 입력하세요. 키는 내 기기(localStorage)에만 저장됩니다.
+          </p>
+          <div class="field full">
+            <label for="setting-gemini-key">Gemini API Key</label>
+            <input type="password" id="setting-gemini-key" placeholder="AIza..." />
+          </div>
+          <div class="field full">
+            <label for="setting-gemini-model">모델명</label>
+            <select id="setting-gemini-model">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (추천 · 빠름/무료티어)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro (고정밀 코칭)</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            </select>
+          </div>
+          <button id="btn-save-settings" class="primary-btn">설정 저장</button>
+        </div>
+
+        <!-- Analysis & Backup Card -->
+        <div class="card">
+          <div class="card-head">
+            <h2>⚙️ 분석 옵션 및 백업</h2>
+          </div>
+          <div class="field full">
+            <label for="setting-fps">분석 샘플링 속도 (iPhone 권장: 18~20fps)</label>
+            <select id="setting-fps">
+              <option value="15">15 fps (빠른 분석 · 저사양)</option>
+              <option value="20" selected>20 fps (균형 · iPhone 권장)</option>
+              <option value="25">25 fps (고정밀 · 약간 느림)</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button id="btn-export-json" class="secondary-btn">JSON 백업 내보내기</button>
+            <label class="secondary-btn file-btn" for="input-import-json">JSON 복원</label>
+            <input type="file" id="input-import-json" accept="application/json" hidden />
+          </div>
+        </div>
+
+        <!-- iOS Install Hint -->
+        <div class="card">
+          <h3>📱 아이폰 홈 화면에 앱으로 설치하기</h3>
+          <ol class="guide-list">
+            <li>iPhone <strong>Safari</strong>에서 이 앱 주소(HTTPS)를 엽니다.</li>
+            <li>하단 <strong>공유 버튼(□↑)</strong>을 탭합니다.</li>
+            <li><strong>홈 화면에 추가</strong>를 선택하면 일반 앱처럼 실행됩니다.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="analyze">
+        <span class="nav-icon">🎯</span>
+        <span class="nav-label">분석</span>
+      </button>
+      <button class="nav-item" data-tab="library">
+        <span class="nav-icon">🗂️</span>
+        <span class="nav-label">라이브러리</span>
+      </button>
+      <button class="nav-item" data-tab="compare">
+        <span class="nav-icon">⚖️</span>
+        <span class="nav-label">샷 비교</span>
+      </button>
+      <button class="nav-item" data-tab="settings">
+        <span class="nav-icon">⚙️</span>
+        <span class="nav-label">설정</span>
+      </button>
+    </nav>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
