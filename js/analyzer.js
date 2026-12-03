@@ -118,8 +118,9 @@ async function seekVideo(video, timeSec) {
  * @param {object} options - { fps: 20, maxDuration: 8, onProgress }
  */
 export async function analyzeVideoFile(videoBlob, options = {}) {
-  const fps = Number(options.fps) || 20;
-  const maxFrames = options.maxFrames || 140;
+  const fps = Number(options.fps) || 30;
+  // Allow up to ~6 seconds at chosen FPS (capped at 360 frames for mobile memory safety)
+  const maxFrames = options.maxFrames || Math.min(360, Math.max(140, fps * 6));
   const modelType = options.poseModel || 'full';
   const onProgress = options.onProgress;
 
