@@ -259,9 +259,22 @@ export async function requestAiCoaching({
   onStatus = null
 }) {
   const m = swing.metrics;
-  const baselineBlock = baselineSwing
-    ? `
-[참고: 사용자의 같은 클럽 '⭐ 베스트 샷' 기준 수치]
+  const isDtl = (swing.viewType || m.viewType) === 'dtl';
+  const viewName = isDtl ? '후면(Down-the-Line)' : '정면(Face-On)';
+
+  const baselineBlock = baselineSwing && (baselineSwing.viewType || baselineSwing.metrics?.viewType || 'face-on') === (isDtl ? 'dtl' : 'face-on')
+    ? isDtl
+      ? `
+[참고: 사용자의 같은 클럽 '⭐ 베스트 샷' 후면(DTL) 기준 수치]
+- 기준 샷 구질: ${baselineSwing.ballFlight} (${baselineSwing.distance ? baselineSwing.distance + 'm' : '비거리 미입력'})
+- 배치기(얼리 익스텐션): 기준 ${baselineSwing.metrics.earlyExtensionPct}% vs 현재 ${m.earlyExtensionPct}%
+- 척추 숙임 각도 변화: 기준 ${baselineSwing.metrics.spineLossDeg}° vs 현재 ${m.spineLossDeg}°
+- 엎어침(OTT)/샬로잉: 기준 ${baselineSwing.metrics.ottShiftPct}% vs 현재 ${m.ottShiftPct}%
+- 임팩트 손 들림: 기준 ${baselineSwing.metrics.impactHandRisePct}% vs 현재 ${m.impactHandRisePct}%
+- 템포 비율: 기준 ${baselineSwing.metrics.tempoRatio}:1 vs 현재 ${m.tempoRatio}:1
+`
+      : `
+[참고: 사용자의 같은 클럽 '⭐ 베스트 샷' 정면(Face-On) 기준 수치]
 - 기준 샷 구질: ${baselineSwing.ballFlight} (${baselineSwing.distance ? baselineSwing.distance + 'm' : '비거리 미입력'})
 - 머리 스웨이(탑): 기준 ${baselineSwing.metrics.headSwayTopPct}% vs 현재 ${m.headSwayTopPct}% (차이 ${(m.headSwayTopPct - baselineSwing.metrics.headSwayTopPct).toFixed(1)}%)
 - 머리 업다운(임팩트): 기준 ${baselineSwing.metrics.headDropImpactPct}% vs 현재 ${m.headDropImpactPct}%
@@ -271,22 +284,19 @@ export async function requestAiCoaching({
 - 왼팔 펴짐(팔로우스루): 기준 ${baselineSwing.metrics.leadArmFollowDeg}° vs 현재 ${m.leadArmFollowDeg}°
 - 템포 비율: 기준 ${baselineSwing.metrics.tempoRatio}:1 vs 현재 ${m.tempoRatio}:1
 `
-    : '\n(현재 저장된 같은 클럽의 베스트 샷 기준 데이터가 없어 단독 정밀 분석으로 진행합니다.)';
+    : '\n(현재 저장된 같은 클럽·같은 각도의 베스트 샷 기준 데이터가 없어 단독 정밀 분석으로 진행합니다.)';
 
-  const prompt = `당신은 PGA 투어 생체역학 데이터에 정통한 한국어 골프 스윙 코치입니다.
-아래는 골프존 나스모(NASMO) **정면(Face-On)** 영상에서 추출한 핵심 4구간 스냅샷(어드레스, 백스윙 탑, 임팩트, 팔로우스루)과 MediaPipe 관절 기반 정량 지표, 그리고 사용자가 입력한 골프존 실제 구질 데이터입니다.
-
-정면 영상의 한계(스윙 플레인·배치기는 직접 보이지 않음)를 솔직히 인지하되, **정면에서 확인된 몸의 움직임과 실제 구질 결과를 논리적으로 연결**해서 실질적인 코칭을 제공하세요. 뻔한 교과서식 칭찬은 줄이고 핵심 원인 위주로 명확하게 작성하세요.
-
-[샷 정보]
-- 클럽: ${swing.club}
-- 골프존 구질: ${swing.ballFlight}
-- 샷 평가: ${swing.quality === 'good' ? '베스트 샷' : swing.quality === 'miss' ? '미스 샷' : '보통 샷'}
-- 비거리: ${swing.distance ? swing.distance + 'm' : '미입력'} / 볼스피드: ${swing.ballSpeed ? swing.ballSpeed + 'm/s' : '미입력'}
-- 스윙 방향: ${swing.handedness === 'left' ? '왼손잡이' : '오른손잡이'}
-- 사용자 메모: ${swing.memo || '없음'}
-
-[정면 관절 정량 지표]
+  const metricsBlock = isDtl
+    ? `[후면(Down-the-Line) 관절 정량 지표]
+- 배치기(얼리 익스텐션): ${m.earlyExtensionPct}% (+일수록 임팩트 시 골반이 공 쪽으로 튀어나옴)
+- 척추 숙임 각도(전경각): 어드레스 ${m.spinePostureAddr}° → 임팩트 ${m.spinePostureImpact}° (변화량 ${m.spineLossDeg}°, +는 상체 들림)
+- 엎어침(OTT) vs 샬로잉: ${m.ottShiftPct}% (+는 다운스윙 손이 바깥/공 쪽으로 엎어침, -는 안쪽 샬로잉)
+- 백스윙 탑 손 깊이: ${m.topHandDepthPct}% (+일수록 엉덩이 선 뒤로 깊게 진입)
+- 임팩트 손 들림: ${m.impactHandRisePct}% (+일수록 어드레스 대비 손이 위로 들림)
+- 임팩트 머리 앞뒤 움직임: ${m.headForwardPct}% (+는 공 쪽으로 쏠림)
+- 임팩트 머리 업다운: ${m.headDropImpactPct}% (+는 내려앉음, -는 헤드업)
+- 스윙 템포: ${m.tempoRatio} : 1 (백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s)`
+    : `[정면(Face-On) 관절 정량 지표]
 - 백스윙 탑 머리 스웨이: ${m.headSwayTopPct}% (어깨너비 대비, +는 뒤로 밀림)
 - 임팩트 머리 업다운: ${m.headDropImpactPct}% (+는 내려앉음, -는 헤드업)
 - 백스윙 골반 스웨이: ${m.hipSwayTopPct}%
@@ -294,12 +304,33 @@ export async function requestAiCoaching({
 - 척추 기울기: 어드레스 ${m.spineTiltAddr}° → 탑 ${m.spineTiltTop}° → 임팩트 ${m.spineTiltImpact}° (-값은 역피벗/상체 덤빔)
 - 임팩트 핸드퍼스트: ${m.handFirstPct}% (+는 손이 앞섬, -는 캐스팅/플리핑)
 - 왼팔 펴짐 각도: 임팩트 ${m.leadArmImpactDeg}° / 팔로우스루 ${m.leadArmFollowDeg}°
-- 스윙 템포: ${m.tempoRatio} : 1 (백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s)
+- 스윙 템포: ${m.tempoRatio} : 1 (백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s)`;
+
+  const viewCaveat = isDtl
+    ? '후면(DTL) 영상이므로 배치기(얼리 익스텐션), 척추 숙임 각도 유지, 엎어침(아웃-인)/샬로잉(인-아웃), 탑 손 깊이, 임팩트 손 들림을 중심으로 분석하고, 체중이동/핸드퍼스트처럼 정면에서만 보이는 항목은 추측하지 마세요.'
+    : '정면(Face-On) 영상의 한계(스윙 플레인·배치기는 직접 보이지 않음)를 솔직히 인지하되, 정면에서 확인된 몸의 움직임과 실제 구질 결과를 논리적으로 연결해서 코칭하세요.';
+
+  const prompt = `당신은 PGA 투어 생체역학 데이터에 정통한 한국어 골프 스윙 코치입니다.
+아래는 **${viewName}** 스윙 영상에서 추출한 핵심 4구간 스냅샷(어드레스, 백스윙 탑, 임팩트, 팔로우스루)과 MediaPipe 관절 기반 정량 지표, 그리고 사용자가 입력한 실제 구질 데이터입니다.
+
+${viewCaveat}
+뻔한 교과서식 칭찬은 줄이고 핵심 원인 위주로 명확하게 작성하세요.
+
+[샷 정보]
+- 촬영 각도: ${viewName}
+- 클럽: ${swing.club}
+- 구질: ${swing.ballFlight}
+- 샷 평가: ${swing.quality === 'good' ? '베스트 샷' : swing.quality === 'miss' ? '미스 샷' : '보통 샷'}
+- 비거리: ${swing.distance ? swing.distance + 'm' : '미입력'} / 볼스피드: ${swing.ballSpeed ? swing.ballSpeed + 'm/s' : '미입력'}
+- 스윙 방향: ${swing.handedness === 'left' ? '왼손잡이' : '오른손잡이'}
+- 사용자 메모: ${swing.memo || '없음'}
+
+${metricsBlock}
 ${baselineBlock}
 
 아래 4개 섹션 형식으로 간결하고 실전적으로 답변해 주세요:
 ### 1. 구질과 스윙의 핵심 인과관계
-(입력된 구질이 왜 나왔는지 정면 이미지와 수치를 근거로 2~3문장 설명)
+(입력된 구질이 왜 나왔는지 이미지와 수치를 근거로 2~3문장 설명)
 
 ### 2. 현재 스윙에서 잘 유지되고 있는 점
 (유지해야 할 강점 1~2가지)
@@ -307,7 +338,7 @@ ${baselineBlock}
 ### 3. 우선 교정 포인트 (최대 2가지)
 (가장 임팩트가 큰 원인 1~2개만 구체적 수치와 함께 제시)
 
-### 4. 다음 연습장(GDR/스크린) 추천 드릴
+### 4. 다음 연습장 추천 드릴
 (바로 따라 할 수 있는 구체적인 체크포인트/드릴 1~2가지)`;
 
   const parts = [{ text: prompt }];
