@@ -1,7 +1,7 @@
 /**
- * Direct client-side Gemini API call for deep Face-On swing + ball flight coaching.
- * Sends 4 keyframe snapshots (Address, Top, Impact, Follow-through) + quantitative metrics
- * + Golfzon ball flight result + optional diff against the user's Best Shot baseline.
+ * Direct client-side Gemini 4 API integration.
+ * Supports both Google AI Studio keys (AIza...) and Vertex AI Express Mode keys (AQ....),
+ * authenticates via `x-goog-api-key` header, and auto-retries across API versions (v1beta/v1alpha & v1beta1/v1).
  */
 
 function stripDataUrlPrefix(dataUrl) {
@@ -9,43 +9,176 @@ function stripDataUrlPrefix(dataUrl) {
   return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
-function isVertexExpressKey(apiKey) {
-  return typeof apiKey === 'string' && apiKey.trim().startsWith('AQ.');
+export function cleanApiKey(rawKey) {
+  return (rawKey || '').replace(/\s+/g, '');
+}
+
+export function isVertexExpressKey(apiKey) {
+  return cleanApiKey(apiKey).startsWith('AQ.');
+}
+
+function normalizeModelId(model) {
+  return (model || 'gemini-4-neon').trim().replace(/^models\//, '').replace(/^publishers\/google\/models\//, '');
+}
+
+function buildCandidateEndpoints(apiKey, modelId) {
+  const m = encodeURIComponent(normalizeModelId(modelId));
+  if (isVertexExpressKey(apiKey)) {
+    return [
+      {
+        label: 'Vertex Express (v1beta1)',
+        url: `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${m}:generateContent`
+      },
+      {
+        label: 'Vertex Express (v1)',
+        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent`
+      }
+    ];
+  }
+  return [
+    {
+      label: 'AI Studio (v1beta)',
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`
+    },
+    {
+      label: 'AI Studio (v1alpha)',
+      url: `https://generativelanguage.googleapis.com/v1alpha/models/${m}:generateContent`
+    }
+  ];
+}
+
+function explainGoogleError(status, errJson, rawText, keyTypeLabel, modelId) {
+  const errObj = errJson?.error || {};
+  const msg = errObj.message || rawText.slice(0, 220);
+  const details = Array.isArray(errObj.details) ? errObj.details : [];
+  const reason = details.find((d) => d.reason)?.reason || errObj.status || '';
+
+  if (status === 403) {
+    if (/SERVICE_DISABLED|has not been used in project/i.test(msg + ' ' + reason)) {
+      return `[403 API 미활성화] 이 키의 Google Cloud 프로젝트에서 Generative Language API(또는 Vertex AI API)가 꺼져 있습니다. Google AI Studio에서 "새 프로젝트에 API 키 만들기"로 새로 발급하거나 Cloud Console에서 해당 API를 사용(Enable) 설정해 주세요.\n원문: ${msg}`;
+    }
+    if (/BILLING|billing|quota|tier|paid/i.test(msg + ' ' + reason)) {
+      return `[403 결제/티어 권한 필요] 현재 프로젝트는 무료 티어 상태라 "${modelId}" 호출 권한이 막혀 있습니다. Google AI Studio(aistudio.google.com/apikey)에서 결제 계정이 연결된(Pay-as-you-go / Tier 1) 프로젝트의 키를 사용하시면 gemini-4-neon을 바로 쓸 수 있습니다.\n원문: ${msg}`;
+    }
+    if (/API_KEY_HTTP_REFERRER_BLOCKED|referer/i.test(msg + ' ' + reason)) {
+      return `[403 웹사이트 제한 차단] API 키의 HTTP 리퍼러 제한에 https://innorkc.github.io/* 가 빠져 있습니다. 키 제한을 해제하거나 해당 주소를 추가해 주세요.\n원문: ${msg}`;
+    }
+    if (/API_KEY_SERVICE_BLOCKED/i.test(msg + ' ' + reason)) {
+      return `[403 API 제한 차단] 이 API 키에 걸린 "API 제한사항"에서 Generative Language API가 허용되지 않았습니다. 키 제한사항을 "키 제한 안함"으로 바꾸거나 Generative Language API를 체크해 주세요.\n원문: ${msg}`;
+    }
+    return `[403 권한 거부 · ${keyTypeLabel}] "${modelId}" 모델 호출이 거부되었습니다 (${reason || 'PERMISSION_DENIED'}).\n• AI Studio에서 "새 프로젝트에 API 키 만들기"로 발급한 키(AIza...)인지, 그리고 Gemini 4 Neon 사용을 위한 프로젝트 권한/결제 연결 여부를 확인해 주세요.\n원문: ${msg}`;
+  }
+
+  if (status === 429) {
+    return `[429 할당량 초과] "${modelId}" 모델의 현재 프로젝트 무료 한도가 0이거나 요청 한도를 초과했습니다.\n원문: ${msg}`;
+  }
+
+  if (status === 400 && /API_KEY_INVALID|key not valid/i.test(msg + ' ' + reason)) {
+    return `[400 유효하지 않은 키] 입력한 API 키 문자열이 올바르지 않습니다. "👁️ 키 보기"를 눌러 앞뒤 글자가 잘리지 않았는지 확인해 주세요.\n원문: ${msg}`;
+  }
+
+  return `[오류 ${status} · ${keyTypeLabel}] ${msg}`;
+}
+
+async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 1600, temperature = 0.4 }) {
+  const key = cleanApiKey(apiKey);
+  if (!key) {
+    throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
+  }
+
+  const modelId = normalizeModelId(model);
+  const candidates = buildCandidateEndpoints(key, modelId);
+  const keyTypeLabel = isVertexExpressKey(key) ? 'Vertex Express(AQ.)' : 'AI Studio(AIza)';
+
+  let lastErrorMsg = '';
+
+  for (const ep of candidates) {
+    const res = await fetch(ep.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key
+      },
+      body: JSON.stringify({
+        contents,
+        generationConfig: {
+          temperature,
+          maxOutputTokens
+        }
+      })
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim();
+      if (!text) {
+        throw new Error('응답은 성공했으나 텍스트가 비어 있습니다.');
+      }
+      return { text, endpointUsed: ep.label, modelUsed: modelId };
+    }
+
+    const rawText = await res.text().catch(() => '');
+    let errJson = null;
+    try {
+      errJson = JSON.parse(rawText);
+    } catch {}
+
+    lastErrorMsg = explainGoogleError(res.status, errJson, rawText, ep.label, modelId);
+
+    // Retry next endpoint version only on 404 or 403
+    if (res.status !== 404 && res.status !== 403) {
+      break;
+    }
+  }
+
+  throw new Error(lastErrorMsg || `${keyTypeLabel} 호출 실패`);
+}
+
+/**
+ * Quick 1-step connection test for Settings tab.
+ */
+export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon' }) {
+  const result = await callGenerateContent({
+    apiKey,
+    model,
+    contents: [{ role: 'user', parts: [{ text: '연결 테스트입니다. "OK"라고만 답하세요.' }] }],
+    maxOutputTokens: 32,
+    temperature: 0
+  });
+  return result;
 }
 
 /**
  * Fetch the live list of generateContent-capable Gemini models available for the user's API key.
- * Supports both AI Studio (AIza...) and Vertex AI Express Mode (AQ....) keys.
  */
 export async function fetchAvailableGeminiModels(apiKey) {
-  if (!apiKey || !apiKey.trim()) {
+  const key = cleanApiKey(apiKey);
+  if (!key) {
     throw new Error('먼저 Gemini API Key를 입력해 주세요.');
   }
-  const key = apiKey.trim();
 
-  // Vertex AI Express Mode keys (AQ.) do not expose the AI Studio /v1beta/models list endpoint
   if (isVertexExpressKey(key)) {
     return [
-      { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen (추천 · 무료/Express)' },
-      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash (빠름)' },
-      { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite (초경량)' },
+      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon (기본)' },
       { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon' },
-      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon' },
-      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon' }
+      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon' },
+      { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen' },
+      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' }
     ];
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`;
-  const res = await fetch(url);
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+    headers: { 'x-goog-api-key': key }
+  });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`모델 목록 조회 실패 (${res.status}): ${errText.slice(0, 160)}`);
+    throw new Error(`모델 목록 조회 실패 (${res.status}): ${errText.slice(0, 180)}`);
   }
   const data = await res.json();
   const models = (data.models || [])
     .filter(
       (m) =>
-        m.name?.startsWith('models/gemini-') &&
+        m.name &&
         Array.isArray(m.supportedGenerationMethods) &&
         m.supportedGenerationMethods.includes('generateContent') &&
         !/embedding|tts|imagen|aqa|robotics/i.test(m.name)
@@ -55,16 +188,16 @@ export async function fetchAvailableGeminiModels(apiKey) {
       displayName: m.displayName || m.name.replace(/^models\//, '')
     }));
 
-  // Sort newest generation first (reverse lexicographical works well for gemini-4 > gemini-3 > gemini-2.5)
-  models.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+  // Ensure gemini-4-neon is prioritized at the top if available
+  models.sort((a, b) => {
+    if (a.id === 'gemini-4-neon') return -1;
+    if (b.id === 'gemini-4-neon') return 1;
+    return b.id.localeCompare(a.id, undefined, { numeric: true });
+  });
   return models;
 }
 
-export async function requestAiCoaching({ apiKey, model = 'gemini-4-hydrogen', swing, baselineSwing = null }) {
-  if (!apiKey || !apiKey.trim()) {
-    throw new Error('설정 탭에서 개인 Gemini API 키를 먼저 입력해 주세요.');
-  }
-
+export async function requestAiCoaching({ apiKey, model = 'gemini-4-neon', swing, baselineSwing = null }) {
   const m = swing.metrics;
   const baselineBlock = baselineSwing
     ? `
@@ -142,43 +275,13 @@ ${baselineBlock}
     }
   }
 
-  const trimmedKey = apiKey.trim();
-  const encodedModel = encodeURIComponent(model);
-  const endpoint = isVertexExpressKey(trimmedKey)
-    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodeURIComponent(trimmedKey)}`
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 1600
-      }
-    })
+  const res = await callGenerateContent({
+    apiKey,
+    model,
+    contents: [{ role: 'user', parts }],
+    maxOutputTokens: 1600,
+    temperature: 0.4
   });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    if (res.status === 429) {
-      throw new Error(
-        `할당량 초과(429): "${model}" 모델은 무료 한도가 없거나 초과되었습니다. 설정 탭에서 gemini-4-hydrogen 또는 gemini-3.5-flash-lite로 변경해 보세요.`
-      );
-    }
-    if (res.status === 404) {
-      throw new Error(
-        `모델 없음(404): "${model}" 모델을 이 API 키에서 사용할 수 없습니다. 설정 탭에서 "최신 모델 불러오기"를 눌러 다른 모델을 선택해 주세요.`
-      );
-    }
-    throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 180)}`);
-  }
-
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim();
-  if (!text) {
-    throw new Error('Gemini 응답에서 텍스트를 받지 못했습니다.');
-  }
-  return text;
+  return res.text;
 }
