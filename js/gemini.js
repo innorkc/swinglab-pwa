@@ -78,18 +78,98 @@ function sleep(ms) {
 
 async function callGenerateContent({
   apiKey,
+  proxyUrl = '',
+  accessCode = '',
+  aiMode = 'personal',
   model,
   contents,
   maxOutputTokens = 6144,
   temperature = 0.4,
   onStatus = null
 }) {
+  const useProxy = aiMode === 'proxy' && proxyUrl && proxyUrl.trim();
   const key = cleanApiKey(apiKey);
-  if (!key) {
-    throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
+  const modelId = normalizeModelId(model);
+
+  if (useProxy) {
+    const cleanProxy = proxyUrl.trim();
+    if (!/^https:\/\/[^\s]+$/i.test(cleanProxy) && !/^http:\/\/localhost/i.test(cleanProxy)) {
+      throw new Error('올바른 HTTPS 중계 서버 주소를 입력해 주세요. (예: https://swinglab-ai-proxy.xxxx.workers.dev)');
+    }
+    if (!accessCode || !accessCode.trim()) {
+      throw new Error('설정 탭에서 초대 비밀번호를 먼저 입력해 주세요.');
+    }
+
+    let lastErrorMsg = '';
+    let lastStatus = 0;
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await fetch(cleanProxy, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-SwingLab-Code': accessCode.trim()
+        },
+        body: JSON.stringify({
+          model: modelId,
+          contents,
+          temperature,
+          maxOutputTokens
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const cand = data?.candidates?.[0];
+        const parts = cand?.content?.parts || [];
+        const visibleText = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+        const fallbackText = parts
+          .filter((p) => typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+        const text = visibleText || fallbackText;
+        if (!text) {
+          const reason = cand?.finishReason || data?.promptFeedback?.blockReason || 'UNKNOWN';
+          throw new Error(`응답은 성공했으나 텍스트가 비어 있습니다 (사유: ${reason}).`);
+        }
+        const usedModel = res.headers.get('X-SwingLab-Model') || modelId;
+        const tier = res.headers.get('X-SwingLab-Tier') || 'free';
+        return { text, endpointUsed: `중계 서버 (${tier === 'pro' ? 'Pro' : 'Free'})`, modelUsed: usedModel };
+      }
+
+      lastStatus = res.status;
+      const rawText = await res.text().catch(() => '');
+      let errJson = null;
+      try { errJson = JSON.parse(rawText); } catch {}
+      const msg = errJson?.error?.message || rawText.slice(0, 180);
+
+      if (res.status === 401) {
+        throw new Error(`초대 비밀번호가 일치하지 않습니다: ${msg}`);
+      }
+      if ((res.status === 503 || res.status === 500 || res.status === 504) && attempt < 3) {
+        const waitMs = attempt === 1 ? 1600 : 3200;
+        onStatus?.(`서버 일시 혼잡(${res.status}) — ${(waitMs / 1000).toFixed(1)}초 후 자동 재시도 (${attempt}/2)...`);
+        await sleep(waitMs);
+        continue;
+      }
+      lastErrorMsg = `[중계 서버 오류 ${res.status}] ${msg}`;
+      break;
+    }
+
+    const err = new Error(lastErrorMsg || '중계 서버 호출 실패');
+    err.status = lastStatus;
+    throw err;
   }
 
-  const modelId = normalizeModelId(model);
+  if (!key) {
+    throw new Error('설정 탭에서 초대 비밀번호(중계 모드) 또는 개인 Gemini API 키를 먼저 입력해 주세요.');
+  }
+
   const candidates = buildCandidateEndpoints(key, modelId);
   const keyTypeLabel = isVertexExpressKey(key) ? 'Vertex Express(AQ.)' : 'AI Studio(AIza)';
 
@@ -171,7 +251,26 @@ async function callGenerateContent({
  * Works with modern Google AI Studio Auth Keys (AQ.) and legacy keys (AIza...).
  * Automatically probes free-tier candidate models and returns the first working one.
  */
-export async function testGeminiConnection({ apiKey, model = 'gemini-4-hydrogen', autoFindFree = true }) {
+export async function testGeminiConnection({
+  apiKey,
+  proxyUrl = '',
+  accessCode = '',
+  aiMode = 'personal',
+  model = 'gemini-4-hydrogen',
+  autoFindFree = true
+}) {
+  if (aiMode === 'proxy') {
+    return callGenerateContent({
+      aiMode: 'proxy',
+      proxyUrl,
+      accessCode,
+      model,
+      contents: [{ role: 'user', parts: [{ text: '연결 테스트입니다. "OK"라고만 답하세요.' }] }],
+      maxOutputTokens: 512,
+      temperature: 0
+    });
+  }
+
   const key = cleanApiKey(apiKey);
   if (!key) {
     throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
@@ -253,6 +352,9 @@ export async function fetchAvailableGeminiModels(apiKey) {
 
 export async function requestAiCoaching({
   apiKey,
+  proxyUrl = '',
+  accessCode = '',
+  aiMode = 'personal',
   model = 'gemini-4-hydrogen',
   swing,
   baselineSwing = null,
@@ -383,6 +485,9 @@ ${baselineBlock}
     try {
       const res = await callGenerateContent({
         apiKey,
+        proxyUrl,
+        accessCode,
+        aiMode,
         model: targetModel,
         contents: [{ role: 'user', parts }],
         maxOutputTokens: 6144,
