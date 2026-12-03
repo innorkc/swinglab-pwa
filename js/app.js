@@ -3,9 +3,9 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js';
-import { computeFaceOnMetrics, getPhaseLabel } from './metrics.js';
-import { drawSwingOverlay } from './overlay.js';
-import { SwingComparator } from './compare.js';
+import { computeSwingMetrics, getPhaseLabel } from './metrics.js?v=16';
+import { drawSwingOverlay } from './overlay.js?v=16';
+import { SwingComparator } from './compare.js?v=16';
 import {
   loadSettings,
   saveSettings,
@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=15';
+} from './gemini.js?v=16';
 
 // --- App State ---
 const state = {
@@ -98,7 +98,7 @@ function switchTab(tabName) {
 }
 
 // --- Keyframe Snapshot Capture ---
-async function captureKeyframeSnapshots(videoBlob, width, height, frames, phases) {
+async function captureKeyframeSnapshots(videoBlob, width, height, frames, phases, viewType = 'face-on') {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -143,7 +143,8 @@ async function captureKeyframeSnapshots(videoBlob, width, height, frames, phases
       headBox: true,
       spine: true,
       hipLine: true,
-      handPath: true
+      handPath: true,
+      viewType
     });
     snapshots[key] = canvas.toDataURL('image/jpeg', 0.76);
   }
@@ -174,16 +175,18 @@ async function handleRunAnalysis() {
   try {
     const file = state.selectedFile;
     const handedness = $('input-handed').value;
+    const requestedView = $('input-view').value || 'auto';
     const rawResult = await analyzeVideoFile(file, {
       fps: state.settings.analysisFps || 20,
       poseModel: state.settings.poseModel || 'full',
       onProgress: setProgress
     });
 
-    setProgress('정면 생체역학 지표 계산 중...', 95);
-    const { phases, metrics, evaluations, normalizedFrames } = computeFaceOnMetrics(
+    setProgress('촬영 각도 자동 판별 및 생체역학 지표 계산 중...', 95);
+    const { viewType, autoDetected, phases, metrics, evaluations, normalizedFrames } = computeSwingMetrics(
       rawResult.frames,
-      handedness
+      handedness,
+      requestedView
     );
 
     setProgress('핵심 4구간 스냅샷 생성 중...', 98);
@@ -192,7 +195,8 @@ async function handleRunAnalysis() {
       rawResult.width,
       rawResult.height,
       normalizedFrames,
-      phases
+      phases,
+      viewType
     );
 
     const record = {
@@ -200,6 +204,7 @@ async function handleRunAnalysis() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       fileName: file.name || 'nasmo.mp4',
+      viewType,
       club: $('input-club').value,
       ballFlight: $('input-flight').value,
       quality: $('input-quality').value,
@@ -227,7 +232,8 @@ async function handleRunAnalysis() {
     setProgress('분석 완료!', 100);
 
     await openSwingDetail(record.id);
-    showToast('정면 스윙 분석이 완료되어 저장되었습니다!');
+    const viewKor = viewType === 'dtl' ? '후면(DTL)' : '정면(Face-On)';
+    showToast(`${viewKor} 스윙으로 ${requestedView === 'auto' ? '자동 감지·' : ''}분석 완료!`);
 
     // Auto-upload to Google Drive if already signed in
     if (isDriveConnected()) {
@@ -260,12 +266,17 @@ async function openSwingDetail(id) {
     hour: '2-digit',
     minute: '2-digit'
   });
+  const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
+  const viewLabel = viewType === 'dtl' ? '후면(DTL)' : '정면';
   $('res-title').textContent = `${swing.club} · ${swing.ballFlight}`;
-  const parts = [dateStr];
+  const parts = [viewLabel, dateStr];
   if (swing.distance) parts.push(`${swing.distance}m`);
   if (swing.ballSpeed) parts.push(`볼스피드 ${swing.ballSpeed}m/s`);
   if (swing.driveJsonId) parts.push('☁️ Drive 저장됨');
   $('res-meta').textContent = parts.join(' · ');
+
+  $('metrics-heading').textContent = viewType === 'dtl' ? '후면(DTL) 스윙 정량 지표' : '정면(Face-On) 스윙 정량 지표';
+  $('metrics-view-badge').textContent = viewType === 'dtl' ? '배치기·척추각·궤도 분석' : '체중이동·핸드퍼스트·축 분석';
 
   $('btn-toggle-star').textContent = swing.quality === 'good' ? '⭐' : '☆';
 
@@ -444,7 +455,10 @@ async function renderCurrentStageFrame() {
     ctx.drawImage(video, 0, 0, w, h);
   }
 
-  drawSwingOverlay(ctx, w, h, swing.frames, idx, swing.phases, state.overlays);
+  drawSwingOverlay(ctx, w, h, swing.frames, idx, swing.phases, {
+    ...state.overlays,
+    viewType: swing.viewType || swing.metrics?.viewType || 'face-on'
+  });
 
   $('frame-counter').textContent = `프레임 ${idx + 1} / ${swing.frames.length}`;
   $('time-counter').textContent = `${(frame.time ?? 0).toFixed(2)}s`;
@@ -495,9 +509,13 @@ async function handleRunAiCoaching() {
     return;
   }
 
-  // Find a Good Shot baseline for the same club (excluding current swing)
+  const curView = swing.viewType || swing.metrics?.viewType || 'face-on';
   const baseline = state.swings.find(
-    (s) => s.id !== swing.id && s.club === swing.club && s.quality === 'good'
+    (s) =>
+      s.id !== swing.id &&
+      s.club === swing.club &&
+      s.quality === 'good' &&
+      (s.viewType || s.metrics?.viewType || 'face-on') === curView
   );
 
   $('btn-run-ai').disabled = true;
@@ -561,6 +579,10 @@ async function renderLibrary() {
           : s.quality === 'miss'
           ? '<span class="pill miss">미스</span>'
           : '';
+      const vBadge =
+        (s.viewType || s.metrics?.viewType) === 'dtl'
+          ? '<span class="pill">후면</span>'
+          : '<span class="pill">정면</span>';
       const cBadge = s.driveJsonId ? '<span class="pill cloud">☁️ Drive</span>' : '';
       const distTxt = s.distance ? `${s.distance}m` : '';
       const bsTxt = s.ballSpeed ? `${s.ballSpeed}m/s` : '';
@@ -574,7 +596,7 @@ async function renderLibrary() {
           <div class="lib-info">
             <div class="lib-title">${s.club} · ${s.ballFlight}</div>
             <div class="lib-sub">${metaSub}</div>
-            <div class="lib-badges">${qBadge}${cBadge}</div>
+            <div class="lib-badges">${vBadge}${qBadge}${cBadge}</div>
           </div>
           <button class="lib-del" data-del="${s.id}" title="삭제">✕</button>
         </div>`;
