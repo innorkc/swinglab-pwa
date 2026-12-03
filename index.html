@@ -21,7 +21,7 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>SwingLab</h1>
-        <span class="badge-sub">정면 NASMO · v15</span>
+        <span class="badge-sub">정면·후면 자동 · v16</span>
       </div>
       <div class="header-actions">
         <button id="btn-drive-quick" class="chip-btn" title="구글 드라이브 동기화">
@@ -38,7 +38,7 @@
         <!-- Upload & Metadata Form Card -->
         <div class="card" id="upload-card">
           <div class="card-head">
-            <h2>나스모 정면 영상 분석</h2>
+            <h2>스윙 영상 분석 (정면/후면 자동)</h2>
             <button id="btn-new-upload" class="text-btn hidden">새 영상 올리기</button>
           </div>
 
@@ -46,8 +46,8 @@
             <label class="dropzone" for="video-input" id="dropzone">
               <input type="file" id="video-input" accept="video/*,.mp4,.mov" hidden />
               <div class="dropzone-icon">🎬</div>
-              <div class="dropzone-title" id="file-label">나스모 정면 영상 선택</div>
-              <div class="dropzone-sub">아이폰 사진 앱에서 골프존 나스모 영상 선택 (MP4 / MOV)</div>
+              <div class="dropzone-title" id="file-label">스윙 영상 선택 (정면 · 후면 모두 가능)</div>
+              <div class="dropzone-sub">나스모 또는 일반 정면/후면 영상 선택 (MP4 / MOV)</div>
             </label>
 
             <div class="form-grid">
@@ -99,6 +99,14 @@
                   <option value="left">왼손잡이</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="input-view">촬영 각도</label>
+                <select id="input-view">
+                  <option value="auto" selected>🤖 자동 감지 (추천)</option>
+                  <option value="face-on">정면 (Face-On)</option>
+                  <option value="dtl">후면 (Down-the-Line)</option>
+                </select>
+              </div>
             </div>
 
             <div class="field full">
@@ -107,7 +115,7 @@
             </div>
 
             <button id="btn-run-analysis" class="primary-btn" disabled>
-              정면 관절 분석 시작
+              관절 분석 시작 (각도 자동 감지)
             </button>
 
             <div id="analysis-progress" class="progress-wrap hidden">
@@ -176,11 +184,11 @@
             <div class="keyframe-grid" id="keyframe-grid"></div>
           </div>
 
-          <!-- Quantitative Face-On Metrics -->
+          <!-- Quantitative Metrics -->
           <div class="card">
             <div class="card-head">
-              <h3>정면 스윙 정량 지표</h3>
-              <span class="hint">어드레스 기준 자동 계산</span>
+              <h3 id="metrics-heading">정면 스윙 정량 지표</h3>
+              <span class="hint" id="metrics-view-badge">어드레스 기준 자동 계산</span>
             </div>
             <div class="metrics-grid" id="metrics-grid"></div>
           </div>
@@ -377,7 +385,7 @@
             <li><strong>홈 화면에 추가</strong>를 선택하면 일반 앱처럼 실행됩니다.</li>
           </ol>
           <div class="btn-row" style="margin-top:12px;">
-            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v15)</button>
+            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v16)</button>
           </div>
         </div>
       </section>
@@ -407,6 +415,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=15"></script>
+  <script type="module" src="./js/app.js?v=16"></script>
 </body>
 </html>
