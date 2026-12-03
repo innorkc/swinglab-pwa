@@ -135,17 +135,55 @@ async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 
 }
 
 /**
- * Quick 1-step connection test for Settings tab.
+ * Quick connection test for Settings tab.
+ * If the selected model is blocked by free-tier limits (403/404/429) on an AIza... key,
+ * automatically probes free-tier candidate models and returns the first working one!
  */
-export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon' }) {
-  const result = await callGenerateContent({
-    apiKey,
-    model,
-    contents: [{ role: 'user', parts: [{ text: '연결 테스트입니다. "OK"라고만 답하세요.' }] }],
-    maxOutputTokens: 32,
-    temperature: 0
-  });
-  return result;
+export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon', autoFindFree = true }) {
+  const key = cleanApiKey(apiKey);
+  if (!key) {
+    throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
+  }
+
+  if (isVertexExpressKey(key)) {
+    throw new Error(
+      '현재 입력된 키는 "AQ."로 시작하는 Vertex AI(유료 결제 필수) 키입니다.\n무료로 사용하시려면 https://aistudio.google.com/app/apikey 에서 "AIza..."로 시작하는 일반 Gemini API 키를 발급해 붙여넣어 주세요.'
+    );
+  }
+
+  const preferred = normalizeModelId(model);
+  const freeCandidates = [
+    preferred,
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview'
+  ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+
+  const targets = autoFindFree ? freeCandidates : [preferred];
+  let lastErr = null;
+
+  for (const candidate of targets) {
+    try {
+      const result = await callGenerateContent({
+        apiKey: key,
+        model: candidate,
+        contents: [{ role: 'user', parts: [{ text: '연결 테스트입니다. "OK"라고만 답하세요.' }] }],
+        maxOutputTokens: 32,
+        temperature: 0
+      });
+      return result;
+    } catch (err) {
+      lastErr = err;
+      // Stop immediately on invalid API key (400)
+      if (/\[400 유효하지 않은 키\]/.test(err.message)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastErr || new Error('사용 가능한 무료 모델을 찾지 못했습니다.');
 }
 
 /**
