@@ -2,8 +2,8 @@
  * SwingLab main application controller.
  */
 
-import { analyzeVideoFile } from './analyzer.js?v=20';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=21';
+import { analyzeVideoFile } from './analyzer.js?v=22';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=22';
 import { drawSwingOverlay } from './overlay.js?v=16';
 import { SwingComparator } from './compare.js?v=16';
 import {
