@@ -3,7 +3,7 @@
  * Skeleton, Head Box (address reference), Spine Axis, Hip Guide Line, Hand Path Trajectory.
  */
 
-import { LM } from './metrics.js';
+import { LM, buildCleanHandPath } from './metrics.js';
 
 const BONES = [
   [LM.L_SHOULDER, LM.R_SHOULDER],
@@ -71,51 +71,45 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     ctx.setLineDash([]);
   }
 
-  // 3. Hand Path Trajectory (up to current frame)
+  // 3. Hand Path Trajectory (occlusion-filtered & smooth quadratic curves)
   if (handPath) {
     const startIdx = phases?.address ?? 0;
     const endIdx = Math.min(frameIdx, frames.length - 1);
     const topIdx = phases?.top ?? endIdx;
 
     if (endIdx > startIdx) {
-      ctx.lineWidth = 2.6;
-      // Backswing path (cyan)
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-      ctx.beginPath();
-      let started = false;
-      for (let i = startIdx; i <= Math.min(endIdx, topIdx); i++) {
-        const lm = frames[i]?.landmarks;
-        if (!lm) continue;
-        const hx = ((lm[LM.L_WRIST].x + lm[LM.R_WRIST].x) / 2) * w;
-        const hy = ((lm[LM.L_WRIST].y + lm[LM.R_WRIST].y) / 2) * h;
-        if (!started) {
-          ctx.moveTo(hx, hy);
-          started = true;
-        } else {
-          ctx.lineTo(hx, hy);
+      const cleanHands = buildCleanHandPath(frames);
+      const drawSmoothSegment = (from, to, color) => {
+        if (to <= from) return;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cleanHands[from].x * w, cleanHands[from].y * h);
+        for (let i = from + 1; i < to; i++) {
+          const xc = ((cleanHands[i].x + cleanHands[i + 1].x) / 2) * w;
+          const yc = ((cleanHands[i].y + cleanHands[i + 1].y) / 2) * h;
+          ctx.quadraticCurveTo(cleanHands[i].x * w, cleanHands[i].y * h, xc, yc);
         }
-      }
-      ctx.stroke();
+        ctx.lineTo(cleanHands[to].x * w, cleanHands[to].y * h);
+        ctx.stroke();
+      };
+
+      // Backswing path (cyan)
+      drawSmoothSegment(startIdx, Math.min(endIdx, topIdx), 'rgba(56, 189, 248, 0.8)');
 
       // Downswing + follow path (emerald)
       if (endIdx > topIdx) {
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.9)';
-        ctx.beginPath();
-        let dStarted = false;
-        for (let i = topIdx; i <= endIdx; i++) {
-          const lm = frames[i]?.landmarks;
-          if (!lm) continue;
-          const hx = ((lm[LM.L_WRIST].x + lm[LM.R_WRIST].x) / 2) * w;
-          const hy = ((lm[LM.L_WRIST].y + lm[LM.R_WRIST].y) / 2) * h;
-          if (!dStarted) {
-            ctx.moveTo(hx, hy);
-            dStarted = true;
-          } else {
-            ctx.lineTo(hx, hy);
-          }
-        }
-        ctx.stroke();
+        drawSmoothSegment(topIdx, endIdx, 'rgba(16, 185, 129, 0.92)');
       }
+
+      // Current hand marker dot
+      const curH = cleanHands[endIdx];
+      ctx.fillStyle = curH.occluded ? 'rgba(245, 158, 11, 0.85)' : '#10b981';
+      ctx.beginPath();
+      ctx.arc(curH.x * w, curH.y * h, 4.5, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
