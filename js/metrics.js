@@ -1,9 +1,8 @@
 /**
- * Face-On (정면) golf swing phase detection & quantitative biomechanics engine.
- * Works for both right-handed and left-handed golfers, automatically handling mirrored video.
+ * Dual-view (Face-On & Down-the-Line) golf swing phase detection,
+ * automatic camera-angle classification, and quantitative biomechanics engine.
  */
 
-// MediaPipe Pose landmark indices
 export const LM = {
   NOSE: 0,
   L_SHOULDER: 11,
@@ -40,24 +39,12 @@ function angleDeg(a, b, c) {
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
-function smoothSeries(arr, radius = 1) {
-  return arr.map((_, i) => {
-    let sum = 0;
-    let count = 0;
-    for (let k = -radius; k <= radius; k++) {
-      const idx = i + k;
-      if (idx >= 0 && idx < arr.length && arr[idx] != null) {
-        sum += arr[idx];
-        count++;
-      }
-    }
-    return count ? sum / count : arr[i];
-  });
+function round1(n) {
+  return Math.round(n * 10) / 10;
 }
 
 /**
  * Build an occlusion-resistant, outlier-filtered, smoothed hand trajectory.
- * Prevents wild spikes when hands pass behind the head or torso in Face-On view.
  */
 export function buildCleanHandPath(frames) {
   const n = frames.length;
@@ -78,7 +65,6 @@ export function buildCleanHandPath(frames) {
     let occluded = false;
 
     if (lv >= 0.45 && rv >= 0.45) {
-      // Both wrists visible: confidence-weighted average
       const wSum = lv + rv;
       x = (lw.x * lv + rw.x * rv) / wSum;
       y = (lw.y * lv + rw.y * rv) / wSum;
@@ -89,7 +75,6 @@ export function buildCleanHandPath(frames) {
       x = rw.x;
       y = rw.y;
     } else {
-      // Both occluded (e.g. behind head): keep weighted avg but mark occluded for outlier check
       x = (lw.x + rw.x) / 2;
       y = (lw.y + rw.y) / 2;
       occluded = true;
@@ -98,7 +83,6 @@ export function buildCleanHandPath(frames) {
     pts.push({ x, y, occluded });
   }
 
-  // Outlier spike rejection (2 passes): if a point jumps abnormally far from its neighbors, interpolate it
   const maxStep = 0.14;
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 1; i < n - 1; i++) {
@@ -119,8 +103,7 @@ export function buildCleanHandPath(frames) {
     }
   }
 
-  // Weighted smoothing pass (0.25, 0.5, 0.25)
-  const smoothed = pts.map((p, i) => {
+  return pts.map((p, i) => {
     if (i === 0 || i === n - 1) return p;
     return {
       x: pts[i - 1].x * 0.25 + p.x * 0.5 + pts[i + 1].x * 0.25,
@@ -128,17 +111,10 @@ export function buildCleanHandPath(frames) {
       occluded: p.occluded
     };
   });
-
-  return smoothed;
-}
-
-function round1(n) {
-  return Math.round(n * 10) / 10;
 }
 
 /**
- * Fill missing frames and apply temporal stabilization (outlier rejection + adaptive smoothing)
- * across all golf-critical joints so low-resolution / compressed NASMO videos stay accurate.
+ * Fill missing frames and apply temporal stabilization across all golf-critical joints.
  */
 function normalizeFrames(frames) {
   const validIndices = frames
@@ -146,7 +122,7 @@ function normalizeFrames(frames) {
     .filter((i) => i >= 0);
 
   if (validIndices.length < 6) {
-    throw new Error('영상에서 골퍼의 관절을 충분히 인식하지 못했습니다. 전신이 잘 보이는 정면 영상을 사용해 주세요.');
+    throw new Error('영상에서 골퍼의 관절을 충분히 인식하지 못했습니다. 전신이 잘 보이는 영상을 사용해 주세요.');
   }
 
   const filled = frames.map((f, i) => {
@@ -165,12 +141,10 @@ function normalizeFrames(frames) {
     return { ...f, landmarks: frames[nearest].landmarks.map((p) => ({ ...p, v: Math.min(p.v ?? 0.5, 0.3) })) };
   });
 
-  // Temporal stabilization for all key joints (reduces jitter on blurry/low-res clips)
   const keyJoints = Object.values(LM);
   const n = filled.length;
 
   for (const j of keyJoints) {
-    // 1. Reject single-frame outlier spikes & low-visibility glitches
     const isWrist = j === LM.L_WRIST || j === LM.R_WRIST;
     const maxJump = isWrist ? 0.16 : 0.09;
 
@@ -188,7 +162,6 @@ function normalizeFrames(frames) {
       }
     }
 
-    // 2. Speed-adaptive 3-point smoothing (stronger when still, lighter during fast downswing)
     const origX = filled.map((f) => f.landmarks[j].x);
     const origY = filled.map((f) => f.landmarks[j].y);
     for (let i = 1; i < n - 1; i++) {
@@ -206,30 +179,53 @@ function normalizeFrames(frames) {
 }
 
 /**
- * Compute swing phases and Face-On metrics from analyzed frame landmarks.
+ * Automatically detect whether the video is Face-On (정면) or Down-the-Line (후면/DTL)
+ * using horizontal shoulder/hip/stance widths relative to torso height at Address.
  */
-export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
+export function detectCameraView(frames, addressIdx = 0) {
+  const lm = frames[addressIdx]?.landmarks;
+  if (!lm) return { viewType: 'face-on', confidence: 0.5 };
+
+  const shMid = mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]);
+  const hipMid = mid(lm[LM.L_HIP], lm[LM.R_HIP]);
+  const wristMid = mid(lm[LM.L_WRIST], lm[LM.R_WRIST]);
+  const torsoLen = Math.max(0.05, dist(shMid, hipMid));
+
+  const shWidthX = Math.abs(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x);
+  const hipWidthX = Math.abs(lm[LM.L_HIP].x - lm[LM.R_HIP].x);
+  const ankleWidthX = Math.abs(lm[LM.L_ANKLE].x - lm[LM.R_ANKLE].x);
+
+  // In Face-On, shoulders/hips/ankles are spread horizontally across the frame.
+  // In DTL (side/rear view), left & right joints overlap horizontally and hands/head extend forward.
+  const spreadScore = (shWidthX + hipWidthX + ankleWidthX * 0.55) / torsoLen;
+  const forwardReach = Math.abs(wristMid.x - hipMid.x) / torsoLen;
+  const headOffset = Math.abs(lm[LM.NOSE].x - hipMid.x) / torsoLen;
+
+  // Empirically: Face-On spreadScore ~ 1.15 - 2.3; DTL spreadScore ~ 0.15 - 0.75
+  const isDtl = spreadScore < 0.88 && (spreadScore < 0.68 || forwardReach > 0.32 || headOffset > 0.28);
+
+  return {
+    viewType: isDtl ? 'dtl' : 'face-on',
+    spreadScore: round1(spreadScore)
+  };
+}
+
+/**
+ * Unified swing analysis entrypoint supporting both Face-On and Down-the-Line views.
+ */
+export function computeSwingMetrics(rawFrames, handedness = 'right', requestedView = 'auto') {
   const frames = normalizeFrames(rawFrames);
   const n = frames.length;
 
-  const isRight = handedness !== 'left';
-  const leadSh = isRight ? LM.L_SHOULDER : LM.R_SHOULDER;
-  const trailSh = isRight ? LM.R_SHOULDER : LM.L_SHOULDER;
-  const leadEl = isRight ? LM.L_ELBOW : LM.R_ELBOW;
-  const leadWr = isRight ? LM.L_WRIST : LM.R_WRIST;
-
-  // Occlusion-resistant, smoothed hand midpoint trajectory
   const cleanHands = buildCleanHandPath(frames);
   const handX = cleanHands.map((p) => p.x);
   const handY = cleanHands.map((p) => p.y);
 
-  // Hand speed per frame
-  const handSpeed = frames.map((_, i) => {
-    if (i === 0) return 0;
-    return Math.hypot(handX[i] - handX[i - 1], handY[i] - handY[i - 1]);
-  });
+  const handSpeed = frames.map((_, i) =>
+    i === 0 ? 0 : Math.hypot(handX[i] - handX[i - 1], handY[i] - handY[i - 1])
+  );
 
-  // 1. Address frame: calmest frame in the first 25% of the video
+  // 1. Address frame: calmest frame in first 25%
   const addrWindowEnd = Math.max(2, Math.floor(n * 0.25));
   let addressIdx = 0;
   let minSpd = Infinity;
@@ -240,19 +236,43 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     }
   }
 
+  const detected = detectCameraView(frames, addressIdx);
+  const viewType = requestedView === 'face-on' || requestedView === 'dtl' ? requestedView : detected.viewType;
+
+  if (viewType === 'dtl') {
+    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl');
+  }
+  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on');
+}
+
+// Keep backward-compatible alias
+export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
+  return computeSwingMetrics(rawFrames, handedness, 'face-on');
+}
+
+/**
+ * Face-On (정면) phase detection & metrics.
+ */
+function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, autoDetected) {
+  const n = frames.length;
+  const isRight = handedness !== 'left';
+  const leadSh = isRight ? LM.L_SHOULDER : LM.R_SHOULDER;
+  const trailSh = isRight ? LM.R_SHOULDER : LM.L_SHOULDER;
+  const leadEl = isRight ? LM.L_ELBOW : LM.R_ELBOW;
+  const leadWr = isRight ? LM.L_WRIST : LM.R_WRIST;
+
   const addrLm = frames[addressIdx].landmarks;
-  // Auto-detect target direction (+1 or -1 in X) from lead vs trail shoulder at address
   const targetDir = addrLm[leadSh].x >= addrLm[trailSh].x ? 1 : -1;
   const refScale = Math.max(0.05, dist(addrLm[LM.L_SHOULDER], addrLm[LM.R_SHOULDER]));
 
-  // 2. Top of Backswing: highest hands + away from target after address
+  // Top of Backswing
   const topSearchStart = Math.min(n - 4, addressIdx + 2);
   const topSearchEnd = Math.min(n - 3, Math.floor(n * 0.78));
   let topIdx = topSearchStart;
   let bestTopScore = -Infinity;
   for (let i = topSearchStart; i <= topSearchEnd; i++) {
-    const heightGain = (handY[addressIdx] - handY[i]) / refScale; // positive = higher
-    const backMove = ((handX[addressIdx] - handX[i]) * targetDir) / refScale; // positive = away from target
+    const heightGain = (handY[addressIdx] - handY[i]) / refScale;
+    const backMove = ((handX[addressIdx] - handX[i]) * targetDir) / refScale;
     const score = heightGain * 1.1 + backMove * 0.65;
     if (score > bestTopScore) {
       bestTopScore = score;
@@ -260,24 +280,20 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     }
   }
 
-  // 3. Start of backswing (for tempo calculation)
   let startMoveIdx = addressIdx;
   const moveThresh = refScale * 0.14;
   for (let i = addressIdx; i < topIdx; i++) {
-    const moved = Math.hypot(handX[i] - handX[addressIdx], handY[i] - handY[addressIdx]);
-    if (moved > moveThresh) {
+    if (Math.hypot(handX[i] - handX[addressIdx], handY[i] - handY[addressIdx]) > moveThresh) {
       startMoveIdx = Math.max(addressIdx, i - 1);
       break;
     }
   }
 
-  // 4. Takeaway frame: roughly 35% of the way from startMove to top
   const takeawayIdx = Math.min(
     topIdx - 1,
     Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
   );
 
-  // 5. Impact frame: after top, hands drop back to address height & cross address X at high speed
   const backswingFrames = Math.max(3, topIdx - startMoveIdx);
   const impSearchStart = Math.min(n - 2, topIdx + 2);
   const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.3)));
@@ -288,7 +304,7 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / refScale;
     const dxFromAddr = Math.abs(handX[i] - handX[addressIdx]) / refScale;
     const fwdVel = ((handX[i] - handX[Math.max(0, i - 1)]) * targetDir) / refScale;
-    const lowBonus = handY[i] / refScale; // lower hands = larger Y
+    const lowBonus = handY[i] / refScale;
     const score = lowBonus * 0.7 - dyFromAddr * 1.2 - dxFromAddr * 0.8 + fwdVel * 1.1;
     if (score > bestImpScore) {
       bestImpScore = score;
@@ -296,10 +312,7 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     }
   }
 
-  // 6. Follow-through: ~30% after impact toward finish
   const followIdx = Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
-
-  // 7. Finish: highest hands on target side after follow-through
   let finishIdx = n - 1;
   let bestFinScore = -Infinity;
   for (let i = followIdx; i < n; i++) {
@@ -312,16 +325,8 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     }
   }
 
-  const phases = {
-    address: addressIdx,
-    takeaway: takeawayIdx,
-    top: topIdx,
-    impact: impactIdx,
-    follow: followIdx,
-    finish: finishIdx
-  };
+  const phases = { address: addressIdx, takeaway: takeawayIdx, top: topIdx, impact: impactIdx, follow: followIdx, finish: finishIdx };
 
-  // --- Biomechanical Metrics ---
   const lmAddr = frames[addressIdx].landmarks;
   const lmTop = frames[topIdx].landmarks;
   const lmImp = frames[impactIdx].landmarks;
@@ -339,36 +344,28 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
   const shTop = mid(lmTop[LM.L_SHOULDER], lmTop[LM.R_SHOULDER]);
   const shImp = mid(lmImp[LM.L_SHOULDER], lmImp[LM.R_SHOULDER]);
 
-  // Spine lateral tilt: positive = upper body tilted AWAY from target (secondary axis tilt)
   const spineTiltDeg = (hip, sh) => {
-    const dxAway = (hip.x - sh.x) * targetDir; // positive when shoulder is behind hip (away from target)
-    const dyUp = Math.max(0.01, hip.y - sh.y); // positive upward
+    const dxAway = (hip.x - sh.x) * targetDir;
+    const dyUp = Math.max(0.01, hip.y - sh.y);
     return (Math.atan2(dxAway, dyUp) * 180) / Math.PI;
   };
 
-  // 1. Head Sway at Top (% of shoulder width; positive = swayed away from target)
   const headSwayTopPct = round1((((headTop.x - headAddr.x) * (-targetDir)) / refScale) * 100);
-  // 2. Head Up/Down at Impact (% of shoulder width; positive = dropped down, negative = head up)
   const headDropImpactPct = round1(((headImp.y - headAddr.y) / refScale) * 100);
-  // 3. Hip Sway at Top (% of shoulder width away from target)
   const hipSwayTopPct = round1((((hipTop.x - hipAddr.x) * (-targetDir)) / refScale) * 100);
-  // 4. Hip Slide at Impact (% of shoulder width toward target)
   const hipSlideImpactPct = round1((((hipImp.x - hipAddr.x) * targetDir) / refScale) * 100);
-  // 5. Spine Tilt (Address, Top, Impact)
   const spineTiltAddr = round1(spineTiltDeg(hipAddr, shAddr));
   const spineTiltTop = round1(spineTiltDeg(hipTop, shTop));
   const spineTiltImpact = round1(spineTiltDeg(hipImp, shImp));
-  // 6. Impact Hand-First (% of shoulder width ahead of address hand X toward target)
   const handFirstPct = round1((((handX[impactIdx] - handX[addressIdx]) * targetDir) / refScale) * 100);
-  // 7. Lead Arm Extension (Impact & Follow-through elbow angle in degrees)
   const leadArmImpactDeg = round1(angleDeg(lmImp[leadSh], lmImp[leadEl], lmImp[leadWr]));
   const leadArmFollowDeg = round1(angleDeg(lmFol[leadSh], lmFol[leadEl], lmFol[leadWr]));
-  // 8. Swing Tempo Ratio (Backswing time / Downswing time)
   const backTime = Math.max(0.05, frames[topIdx].time - frames[startMoveIdx].time);
   const downTime = Math.max(0.05, frames[impactIdx].time - frames[topIdx].time);
   const tempoRatio = round1(backTime / downTime);
 
   const metrics = {
+    viewType: 'face-on',
     targetDir,
     refScale: Math.round(refScale * 10000) / 10000,
     headSwayTopPct,
@@ -386,15 +383,166 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
     downswingSec: round1(downTime)
   };
 
-  const evaluations = buildEvaluations(metrics);
-
-  return { phases, metrics, evaluations, normalizedFrames: frames };
+  return {
+    viewType: 'face-on',
+    autoDetected,
+    phases,
+    metrics,
+    evaluations: buildFaceOnEvaluations(metrics),
+    normalizedFrames: frames
+  };
 }
 
 /**
- * Evaluate each metric into user-friendly Korean diagnostic cards.
+ * Down-the-Line (후면/DTL) phase detection & biomechanics metrics:
+ * Early Extension (배치기), Spine Posture Retention, OTT vs Shallowing, Hand Depth, Head Forward/Drop.
  */
-export function buildEvaluations(m) {
+function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDetected) {
+  const n = frames.length;
+  const addrLm = frames[addressIdx].landmarks;
+
+  const hipAddr = mid(addrLm[LM.L_HIP], addrLm[LM.R_HIP]);
+  const shAddr = mid(addrLm[LM.L_SHOULDER], addrLm[LM.R_SHOULDER]);
+  const torsoScale = Math.max(0.06, dist(shAddr, hipAddr));
+
+  // Facing direction (+1 if golfer faces right toward the ball, -1 if facing left)
+  const facingDir = handX[addressIdx] >= hipAddr.x ? 1 : -1;
+
+  // Top of Backswing (DTL): highest hand position (min Y) + hands pulled behind body
+  const topSearchStart = Math.min(n - 4, addressIdx + 2);
+  const topSearchEnd = Math.min(n - 3, Math.floor(n * 0.78));
+  let topIdx = topSearchStart;
+  let bestTopScore = -Infinity;
+  for (let i = topSearchStart; i <= topSearchEnd; i++) {
+    const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
+    const depthGain = ((handX[addressIdx] - handX[i]) * facingDir) / torsoScale;
+    const score = heightGain * 1.2 + depthGain * 0.45;
+    if (score > bestTopScore) {
+      bestTopScore = score;
+      topIdx = i;
+    }
+  }
+
+  let startMoveIdx = addressIdx;
+  const moveThresh = torsoScale * 0.1;
+  for (let i = addressIdx; i < topIdx; i++) {
+    if (Math.hypot(handX[i] - handX[addressIdx], handY[i] - handY[addressIdx]) > moveThresh) {
+      startMoveIdx = Math.max(addressIdx, i - 1);
+      break;
+    }
+  }
+
+  const takeawayIdx = Math.min(
+    topIdx - 1,
+    Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
+  );
+
+  // Impact (DTL): hands drop back to lowest point near address height after Top
+  const backswingFrames = Math.max(3, topIdx - startMoveIdx);
+  const impSearchStart = Math.min(n - 2, topIdx + 2);
+  const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.3)));
+  let impactIdx = Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
+  let bestImpScore = -Infinity;
+
+  for (let i = impSearchStart; i <= impSearchEnd; i++) {
+    const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / torsoScale;
+    const lowBonus = handY[i] / torsoScale;
+    const downSpeed = (handY[i] - handY[Math.max(0, i - 1)]) / torsoScale;
+    const score = lowBonus * 1.1 - dyFromAddr * 1.0 + Math.max(0, downSpeed) * 0.5;
+    if (score > bestImpScore) {
+      bestImpScore = score;
+      impactIdx = i;
+    }
+  }
+
+  const followIdx = Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
+  let finishIdx = n - 1;
+  let bestFinScore = -Infinity;
+  for (let i = followIdx; i < n; i++) {
+    const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
+    if (heightGain > bestFinScore) {
+      bestFinScore = heightGain;
+      finishIdx = i;
+    }
+  }
+
+  const phases = { address: addressIdx, takeaway: takeawayIdx, top: topIdx, impact: impactIdx, follow: followIdx, finish: finishIdx };
+
+  const lmAddr = frames[addressIdx].landmarks;
+  const lmImp = frames[impactIdx].landmarks;
+
+  const headAddr = lmAddr[LM.NOSE];
+  const headImp = lmImp[LM.NOSE];
+  const hipImp = mid(lmImp[LM.L_HIP], lmImp[LM.R_HIP]);
+  const shImp = mid(lmImp[LM.L_SHOULDER], lmImp[LM.R_SHOULDER]);
+
+  // Forward bend posture angle from vertical (degrees; typical golf address 28° - 42°)
+  const postureDeg = (hip, sh) => {
+    const dxFwd = (sh.x - hip.x) * facingDir;
+    const dyUp = Math.max(0.01, hip.y - sh.y);
+    return (Math.atan2(dxFwd, dyUp) * 180) / Math.PI;
+  };
+
+  const spinePostureAddr = round1(postureDeg(hipAddr, shAddr));
+  const spinePostureImpact = round1(postureDeg(hipImp, shImp));
+  // Positive = stood up / lost posture (배치기·상체 들림)
+  const spineLossDeg = round1(spinePostureAddr - spinePostureImpact);
+
+  // 1. Early Extension (배치기): how far pelvis moved toward ball at impact (% of torso length)
+  const earlyExtensionPct = round1((((hipImp.x - hipAddr.x) * facingDir) / torsoScale) * 100);
+
+  // 2. OTT vs Shallowing: compare mid-downswing hand X vs mid-backswing hand X
+  // Positive = hands shifted toward ball (Over-the-Top / 엎어침), Negative = dropped inside (Shallowing)
+  const midBackIdx = Math.round((takeawayIdx + topIdx) / 2);
+  const midDownIdx = Math.round((topIdx + impactIdx) / 2);
+  const ottShiftPct = round1((((handX[midDownIdx] - handX[midBackIdx]) * facingDir) / torsoScale) * 100);
+
+  // 3. Top Hand Depth: how far behind the trail hip/butt line hands reached at top (% of torso)
+  const topHandDepthPct = round1((((hipAddr.x - handX[topIdx]) * facingDir) / torsoScale) * 100);
+
+  // 4. Impact Hand Elevation: hands higher at impact than at address (% of torso; + = raised)
+  const impactHandRisePct = round1(((handY[addressIdx] - handY[impactIdx]) / torsoScale) * 100);
+
+  // 5. Head Forward / Back at Impact (+ = lunged toward ball)
+  const headForwardPct = round1((((headImp.x - headAddr.x) * facingDir) / torsoScale) * 100);
+
+  // 6. Head Up/Down at Impact (+ = dropped down, - = head up)
+  const headDropImpactPct = round1(((headImp.y - headAddr.y) / torsoScale) * 100);
+
+  // 7. Tempo Ratio
+  const backTime = Math.max(0.05, frames[topIdx].time - frames[startMoveIdx].time);
+  const downTime = Math.max(0.05, frames[impactIdx].time - frames[topIdx].time);
+  const tempoRatio = round1(backTime / downTime);
+
+  const metrics = {
+    viewType: 'dtl',
+    facingDir,
+    refScale: Math.round(torsoScale * 10000) / 10000,
+    earlyExtensionPct,
+    spinePostureAddr,
+    spinePostureImpact,
+    spineLossDeg,
+    ottShiftPct,
+    topHandDepthPct,
+    impactHandRisePct,
+    headForwardPct,
+    headDropImpactPct,
+    tempoRatio,
+    backswingSec: round1(backTime),
+    downswingSec: round1(downTime)
+  };
+
+  return {
+    viewType: 'dtl',
+    autoDetected,
+    phases,
+    metrics,
+    evaluations: buildDtlEvaluations(metrics),
+    normalizedFrames: frames
+  };
+}
+
+export function buildFaceOnEvaluations(m) {
   return [
     {
       key: 'headSwayTopPct',
@@ -402,8 +550,7 @@ export function buildEvaluations(m) {
       value: `${m.headSwayTopPct > 0 ? '+' : ''}${m.headSwayTopPct}%`,
       raw: m.headSwayTopPct,
       unit: '%',
-      status:
-        Math.abs(m.headSwayTopPct) <= 14 ? 'good' : Math.abs(m.headSwayTopPct) <= 24 ? 'warn' : 'bad',
+      status: Math.abs(m.headSwayTopPct) <= 14 ? 'good' : Math.abs(m.headSwayTopPct) <= 24 ? 'warn' : 'bad',
       note:
         m.headSwayTopPct > 14
           ? '백스윙 시 머리가 뒤로 밀림 (뒷땅·슬라이스 유발)'
@@ -436,12 +583,7 @@ export function buildEvaluations(m) {
       value: `${m.hipSlideImpactPct > 0 ? '+' : ''}${m.hipSlideImpactPct}%`,
       raw: m.hipSlideImpactPct,
       unit: '%',
-      status:
-        m.hipSlideImpactPct >= 8 && m.hipSlideImpactPct <= 32
-          ? 'good'
-          : m.hipSlideImpactPct < 2
-          ? 'bad'
-          : 'warn',
+      status: m.hipSlideImpactPct >= 8 && m.hipSlideImpactPct <= 32 ? 'good' : m.hipSlideImpactPct < 2 ? 'bad' : 'warn',
       note:
         m.hipSlideImpactPct < 8
           ? '하체 체중 이동 부족 (체중이 뒤에 남음 — 훅/뒷땅 유발)'
@@ -455,12 +597,7 @@ export function buildEvaluations(m) {
       value: `${m.spineTiltImpact}°`,
       raw: m.spineTiltImpact,
       unit: '°',
-      status:
-        m.spineTiltImpact >= 5 && m.spineTiltImpact <= 24
-          ? 'good'
-          : m.spineTiltImpact < 0
-          ? 'bad'
-          : 'warn',
+      status: m.spineTiltImpact >= 5 && m.spineTiltImpact <= 24 ? 'good' : m.spineTiltImpact < 0 ? 'bad' : 'warn',
       note:
         m.spineTiltTop < -3
           ? `백스윙 탑 역피벗(${m.spineTiltTop}°) 감지`
@@ -503,10 +640,113 @@ export function buildEvaluations(m) {
       raw: m.hipSwayTopPct,
       unit: '%',
       status: Math.abs(m.hipSwayTopPct) <= 16 ? 'good' : Math.abs(m.hipSwayTopPct) <= 26 ? 'warn' : 'bad',
+      note: m.hipSwayTopPct > 16 ? '백스윙 시 골반이 우측으로 밀림 (회전 대신 스웨이)' : '제자리에서 안정적인 골반 회전'
+    },
+    {
+      key: 'tempoRatio',
+      label: '스윙 템포 비율',
+      value: `${m.tempoRatio} : 1`,
+      raw: m.tempoRatio,
+      unit: ':1',
+      status: m.tempoRatio >= 2.2 && m.tempoRatio <= 3.8 ? 'good' : 'warn',
+      note: `백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s (권장 2.5~3.5:1)`
+    }
+  ];
+}
+
+export function buildDtlEvaluations(m) {
+  return [
+    {
+      key: 'earlyExtensionPct',
+      label: '배치기 (얼리 익스텐션)',
+      value: `${m.earlyExtensionPct > 0 ? '+' : ''}${m.earlyExtensionPct}%`,
+      raw: m.earlyExtensionPct,
+      unit: '%',
+      status: m.earlyExtensionPct <= 10 ? 'good' : m.earlyExtensionPct <= 20 ? 'warn' : 'bad',
       note:
-        m.hipSwayTopPct > 16
-          ? '백스윙 시 골반이 우측으로 밀림 (회전 대신 스웨이)'
-          : '제자리에서 안정적인 골반 회전'
+        m.earlyExtensionPct > 20
+          ? '임팩트 시 골반이 공 쪽으로 크게 튀어나옴 (배치기 — 생크·푸시·훅 원인)'
+          : m.earlyExtensionPct > 10
+          ? '골반이 약간 앞으로 밀림 — 엉덩이 선 유지 의식 필요'
+          : '어드레스 엉덩이 선을 잘 유지한 임팩트'
+    },
+    {
+      key: 'spineLossDeg',
+      label: '척추 숙임 각도 변화',
+      value: `${m.spineLossDeg > 0 ? '↑' : '↓'}${Math.abs(m.spineLossDeg)}°`,
+      raw: m.spineLossDeg,
+      unit: '°',
+      status: Math.abs(m.spineLossDeg) <= 6 ? 'good' : Math.abs(m.spineLossDeg) <= 12 ? 'warn' : 'bad',
+      note:
+        m.spineLossDeg > 8
+          ? `어드레스(${m.spinePostureAddr}°) 대비 임팩트(${m.spinePostureImpact}°) 상체 들림`
+          : `전경각 안정 유지 (어드레스 ${m.spinePostureAddr}° → 임팩트 ${m.spinePostureImpact}°)`
+    },
+    {
+      key: 'ottShiftPct',
+      label: '엎어침(OTT) vs 샬로잉',
+      value: `${m.ottShiftPct > 0 ? '+' : ''}${m.ottShiftPct}%`,
+      raw: m.ottShiftPct,
+      unit: '%',
+      status: m.ottShiftPct <= 8 ? 'good' : m.ottShiftPct <= 18 ? 'warn' : 'bad',
+      note:
+        m.ottShiftPct > 12
+          ? '다운스윙 시 손이 바깥(공 쪽)으로 엎어짐 (아웃-인 슬라이스/풀 원인)'
+          : m.ottShiftPct < -5
+          ? '백스윙보다 안쪽으로 떨어지는 좋은 샬로잉 궤도'
+          : '백스윙과 유사한 안정적 온플레인 다운스윙'
+    },
+    {
+      key: 'topHandDepthPct',
+      label: '백스윙 탑 손 깊이',
+      value: `${m.topHandDepthPct > 0 ? '+' : ''}${m.topHandDepthPct}%`,
+      raw: m.topHandDepthPct,
+      unit: '%',
+      status: m.topHandDepthPct >= -5 && m.topHandDepthPct <= 35 ? 'good' : 'warn',
+      note:
+        m.topHandDepthPct < -5
+          ? '탑에서 손이 몸 앞쪽에 있음 (깊이 부족 — 가파른 다운스윙 유발)'
+          : '충분한 어깨 회전으로 확보된 탑 손 깊이'
+    },
+    {
+      key: 'impactHandRisePct',
+      label: '임팩트 손 들림',
+      value: `${m.impactHandRisePct > 0 ? '+' : ''}${m.impactHandRisePct}%`,
+      raw: m.impactHandRisePct,
+      unit: '%',
+      status: m.impactHandRisePct <= 12 ? 'good' : m.impactHandRisePct <= 22 ? 'warn' : 'bad',
+      note:
+        m.impactHandRisePct > 18
+          ? '임팩트 시 손이 어드레스보다 많이 들림 (토우 히트·슬라이스 주의)'
+          : '어드레스 손 높이에 가깝게 복귀'
+    },
+    {
+      key: 'headForwardPct',
+      label: '머리 앞뒤 움직임',
+      value: `${m.headForwardPct > 0 ? '+' : ''}${m.headForwardPct}%`,
+      raw: m.headForwardPct,
+      unit: '%',
+      status: Math.abs(m.headForwardPct) <= 10 ? 'good' : Math.abs(m.headForwardPct) <= 18 ? 'warn' : 'bad',
+      note:
+        m.headForwardPct > 10
+          ? '다운스윙 시 머리가 공 쪽으로 쏠림'
+          : m.headForwardPct < -10
+          ? '임팩트 시 머리가 뒤로 빠짐'
+          : '전후 흔들림 없이 안정적인 머리 위치'
+    },
+    {
+      key: 'headDropImpactPct',
+      label: '머리 업다운 (임팩트)',
+      value: `${m.headDropImpactPct > 0 ? '↓' : '↑'}${Math.abs(m.headDropImpactPct)}%`,
+      raw: m.headDropImpactPct,
+      unit: '%',
+      status: m.headDropImpactPct >= -6 && m.headDropImpactPct <= 14 ? 'good' : 'warn',
+      note:
+        m.headDropImpactPct < -6
+          ? '임팩트 시 헤드업 경향'
+          : m.headDropImpactPct > 14
+          ? '다운스윙 시 머리 과도한 하강'
+          : '안정적인 머리 높이 유지'
     },
     {
       key: 'tempoRatio',
