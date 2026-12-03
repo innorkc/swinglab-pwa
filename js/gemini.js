@@ -26,12 +26,12 @@ export async function fetchAvailableGeminiModels(apiKey) {
   // Vertex AI Express Mode keys (AQ.) do not expose the AI Studio /v1beta/models list endpoint
   if (isVertexExpressKey(key)) {
     return [
-      { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon (Vertex Express 추천)' },
-      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon (Vertex Express)' },
-      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon (Vertex Express)' },
-      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' },
-      { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (안정판)' },
-      { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro (안정판)' }
+      { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen (추천 · 무료/Express)' },
+      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash (빠름)' },
+      { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite (초경량)' },
+      { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon' },
+      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon' },
+      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon' }
     ];
   }
 
@@ -60,7 +60,7 @@ export async function fetchAvailableGeminiModels(apiKey) {
   return models;
 }
 
-export async function requestAiCoaching({ apiKey, model = 'gemini-4-argon', swing, baselineSwing = null }) {
+export async function requestAiCoaching({ apiKey, model = 'gemini-4-hydrogen', swing, baselineSwing = null }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('설정 탭에서 개인 Gemini API 키를 먼저 입력해 주세요.');
   }
@@ -164,7 +164,7 @@ ${baselineBlock}
     const errText = await res.text().catch(() => '');
     if (res.status === 429) {
       throw new Error(
-        `할당량 초과(429): "${model}" 모델은 무료 티어 한도가 없거나 초과되었습니다. 설정 탭에서 flash-lite 또는 2.5-flash 모델로 변경해 보세요.`
+        `할당량 초과(429): "${model}" 모델은 무료 한도가 없거나 초과되었습니다. 설정 탭에서 gemini-4-hydrogen 또는 gemini-3.5-flash-lite로 변경해 보세요.`
       );
     }
     if (res.status === 404) {
