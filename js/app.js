@@ -25,7 +25,12 @@ import {
   syncAllWithDrive,
   downloadVideoFromDrive
 } from './gdrive.js';
-import { requestAiCoaching, fetchAvailableGeminiModels } from './gemini.js';
+import {
+  requestAiCoaching,
+  fetchAvailableGeminiModels,
+  testGeminiConnection,
+  cleanApiKey
+} from './gemini.js';
 
 // --- App State ---
 const state = {
@@ -501,7 +506,7 @@ async function handleRunAiCoaching() {
   try {
     const text = await requestAiCoaching({
       apiKey: geminiKey,
-      model: geminiModel || 'gemini-4-argon',
+      model: geminiModel || 'gemini-4-neon',
       swing,
       baselineSwing: baseline || null
     });
@@ -717,7 +722,7 @@ function initSettingsUI() {
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
   const modelSel = $('setting-gemini-model');
-  const savedModel = state.settings.geminiModel || 'gemini-4-argon';
+  const savedModel = state.settings.geminiModel || 'gemini-4-neon';
   if (![...modelSel.options].some((o) => o.value === savedModel)) {
     const opt = document.createElement('option');
     opt.value = savedModel;
@@ -838,8 +843,50 @@ function bindEvents() {
   $('btn-gdrive-connect').addEventListener('click', handleDriveConnect);
   $('btn-gdrive-sync').addEventListener('click', handleDriveSyncAll);
 
+  // Auto-save Gemini key & model immediately on edit/change (prevents stale settings)
+  $('setting-gemini-key').addEventListener('input', () => {
+    const cleaned = cleanApiKey($('setting-gemini-key').value);
+    state.settings = saveSettings({ geminiKey: cleaned });
+  });
+
+  $('setting-gemini-model').addEventListener('change', () => {
+    state.settings = saveSettings({ geminiModel: $('setting-gemini-model').value });
+    showToast(`모델 변경됨: ${state.settings.geminiModel}`);
+  });
+
+  $('btn-toggle-key-vis').addEventListener('click', () => {
+    const inp = $('setting-gemini-key');
+    const isHidden = inp.type === 'password';
+    inp.type = isHidden ? 'text' : 'password';
+    $('btn-toggle-key-vis').textContent = isHidden ? '🙈 키 숨기기' : '👁️ 키 보기';
+  });
+
+  $('btn-test-gemini').addEventListener('click', async () => {
+    const cleaned = cleanApiKey($('setting-gemini-key').value);
+    $('setting-gemini-key').value = cleaned;
+    const model = $('setting-gemini-model').value || 'gemini-4-neon';
+    state.settings = saveSettings({ geminiKey: cleaned, geminiModel: model });
+
+    const logEl = $('gemini-test-log');
+    logEl.classList.remove('hidden');
+    logEl.textContent = `⏳ "${model}" 모델 연결 테스트 중...`;
+    $('btn-test-gemini').disabled = true;
+
+    try {
+      const res = await testGeminiConnection({ apiKey: cleaned, model });
+      logEl.textContent = `✅ 연결 성공!\n• 경로: ${res.endpointUsed}\n• 모델: ${res.modelUsed}\n• 응답: ${res.text}\n이제 분석 탭에서 AI 코칭을 바로 사용하실 수 있습니다.`;
+      showToast('✅ Gemini 4 연결 테스트 성공!');
+    } catch (err) {
+      logEl.textContent = `❌ 연결 실패 상세 진단:\n${err.message}`;
+      showToast('연결 테스트 실패 — 아래 상세 진단을 확인해 주세요.', 3500);
+    } finally {
+      $('btn-test-gemini').disabled = false;
+    }
+  });
+
   $('btn-fetch-models').addEventListener('click', async () => {
-    const key = $('setting-gemini-key').value.trim();
+    const key = cleanApiKey($('setting-gemini-key').value);
+    $('setting-gemini-key').value = key;
     const btn = $('btn-fetch-models');
     btn.disabled = true;
     btn.textContent = '불러오는 중...';
@@ -850,13 +897,13 @@ function bindEvents() {
         return;
       }
       const sel = $('setting-gemini-model');
-      const prev = sel.value;
       sel.innerHTML = models
         .map((m) => `<option value="${m.id}">${m.id} (${m.displayName})</option>`)
         .join('');
-      if (models.some((m) => m.id === prev)) sel.value = prev;
+      const hasNeon = models.some((m) => m.id === 'gemini-4-neon');
+      sel.value = hasNeon ? 'gemini-4-neon' : models[0].id;
       state.settings = saveSettings({ geminiKey: key, geminiModel: sel.value });
-      showToast(`최신 Gemini 모델 ${models.length}개를 불러왔습니다!`);
+      showToast(`모델 ${models.length}개 로드 완료 (선택: ${sel.value})`);
     } catch (err) {
       showToast(err.message, 4000);
     } finally {
@@ -866,11 +913,13 @@ function bindEvents() {
   });
 
   $('btn-save-settings').addEventListener('click', () => {
+    const cleanedKey = cleanApiKey($('setting-gemini-key').value);
+    $('setting-gemini-key').value = cleanedKey;
     state.settings = saveSettings({
       gdriveClientId: $('setting-gdrive-client-id').value.trim(),
       gdriveFolder: $('setting-gdrive-folder').value.trim() || 'SwingLab_NASMO',
-      geminiKey: $('setting-gemini-key').value.trim(),
-      geminiModel: $('setting-gemini-model').value,
+      geminiKey: cleanedKey,
+      geminiModel: $('setting-gemini-model').value || 'gemini-4-neon',
       analysisFps: Number($('setting-fps').value) || 20
     });
     showToast('설정이 저장되었습니다.');
