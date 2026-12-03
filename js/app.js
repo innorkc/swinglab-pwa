@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js';
-import { computeSwingMetrics, getPhaseLabel } from './metrics.js?v=16';
+import { computeSwingMetrics, getPhaseLabel } from './metrics.js?v=18';
 import { drawSwingOverlay } from './overlay.js?v=16';
 import { SwingComparator } from './compare.js?v=16';
 import {
@@ -830,6 +830,56 @@ function bindEvents() {
       startPlayback();
     }
   });
+
+  // Manual phase pinning (instant metric + snapshot recalculation)
+  const pinPhase = async (phaseKey, labelKor) => {
+    const swing = state.currentSwing;
+    if (!swing) return;
+    stopPlayback();
+    const nextOverride = {
+      address: swing.phases.address,
+      top: swing.phases.top,
+      impact: swing.phases.impact,
+      [phaseKey]: state.currentFrameIdx
+    };
+    // Keep chronological order valid
+    if (phaseKey === 'address' && nextOverride.top <= nextOverride.address) {
+      nextOverride.top = Math.min(swing.frames.length - 3, nextOverride.address + 3);
+    }
+    if (phaseKey === 'top' && nextOverride.impact <= nextOverride.top) {
+      nextOverride.impact = Math.min(swing.frames.length - 2, nextOverride.top + 3);
+    }
+
+    const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
+    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, nextOverride);
+    swing.phases = recalculated.phases;
+    swing.metrics = recalculated.metrics;
+    swing.evaluations = recalculated.evaluations;
+    swing.updatedAt = Date.now();
+
+    const blob = await getVideoBlob(swing.id);
+    if (blob) {
+      swing.keyframes = await captureKeyframeSnapshots(
+        blob,
+        swing.width,
+        swing.height,
+        swing.frames,
+        swing.phases,
+        viewType
+      );
+    }
+    await saveSwingRecord(swing);
+    state.swings = await getAllSwings();
+    renderPhaseJumpButtons(swing.phases);
+    renderKeyframes(swing);
+    renderMetrics(swing);
+    await renderCurrentStageFrame();
+    showToast(`${labelKor} 구간이 보정되어 지표가 즉시 재계산되었습니다!`);
+  };
+
+  $('btn-pin-address').addEventListener('click', () => pinPhase('address', '어드레스'));
+  $('btn-pin-top').addEventListener('click', () => pinPhase('top', '백스윙 탑'));
+  $('btn-pin-impact').addEventListener('click', () => pinPhase('impact', '임팩트'));
 
   // Overlay toggles
   document.querySelectorAll('.overlay-toggles input[data-ov]').forEach((cb) => {
