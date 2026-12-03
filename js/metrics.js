@@ -137,7 +137,8 @@ function round1(n) {
 }
 
 /**
- * Fill missing frames with nearest valid landmarks so phase math never crashes.
+ * Fill missing frames and apply temporal stabilization (outlier rejection + adaptive smoothing)
+ * across all golf-critical joints so low-resolution / compressed NASMO videos stay accurate.
  */
 function normalizeFrames(frames) {
   const validIndices = frames
@@ -148,8 +149,10 @@ function normalizeFrames(frames) {
     throw new Error('영상에서 골퍼의 관절을 충분히 인식하지 못했습니다. 전신이 잘 보이는 정면 영상을 사용해 주세요.');
   }
 
-  return frames.map((f, i) => {
-    if (f.landmarks && f.landmarks.length >= 29) return f;
+  const filled = frames.map((f, i) => {
+    if (f.landmarks && f.landmarks.length >= 29) {
+      return { ...f, landmarks: f.landmarks.map((p) => ({ ...p })) };
+    }
     let nearest = validIndices[0];
     let bestD = Math.abs(i - nearest);
     for (const vi of validIndices) {
@@ -159,8 +162,47 @@ function normalizeFrames(frames) {
         nearest = vi;
       }
     }
-    return { ...f, landmarks: frames[nearest].landmarks };
+    return { ...f, landmarks: frames[nearest].landmarks.map((p) => ({ ...p, v: Math.min(p.v ?? 0.5, 0.3) })) };
   });
+
+  // Temporal stabilization for all key joints (reduces jitter on blurry/low-res clips)
+  const keyJoints = Object.values(LM);
+  const n = filled.length;
+
+  for (const j of keyJoints) {
+    // 1. Reject single-frame outlier spikes & low-visibility glitches
+    const isWrist = j === LM.L_WRIST || j === LM.R_WRIST;
+    const maxJump = isWrist ? 0.16 : 0.09;
+
+    for (let i = 1; i < n - 1; i++) {
+      const prev = filled[i - 1].landmarks[j];
+      const cur = filled[i].landmarks[j];
+      const next = filled[i + 1].landmarks[j];
+      const dPrev = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      const dNext = Math.hypot(cur.x - next.x, cur.y - next.y);
+      const lowVis = (cur.v ?? 1) < 0.35 && (prev.v ?? 1) >= 0.45 && (next.v ?? 1) >= 0.45;
+
+      if ((dPrev > maxJump && dNext > maxJump) || lowVis) {
+        cur.x = Math.round(((prev.x + next.x) / 2) * 10000) / 10000;
+        cur.y = Math.round(((prev.y + next.y) / 2) * 10000) / 10000;
+      }
+    }
+
+    // 2. Speed-adaptive 3-point smoothing (stronger when still, lighter during fast downswing)
+    const origX = filled.map((f) => f.landmarks[j].x);
+    const origY = filled.map((f) => f.landmarks[j].y);
+    for (let i = 1; i < n - 1; i++) {
+      const speed = Math.hypot(origX[i + 1] - origX[i - 1], origY[i + 1] - origY[i - 1]);
+      const wCenter = speed > 0.08 ? 0.72 : 0.5;
+      const wSide = (1 - wCenter) / 2;
+      filled[i].landmarks[j].x =
+        Math.round((origX[i - 1] * wSide + origX[i] * wCenter + origX[i + 1] * wSide) * 10000) / 10000;
+      filled[i].landmarks[j].y =
+        Math.round((origY[i - 1] * wSide + origY[i] * wCenter + origY[i + 1] * wSide) * 10000) / 10000;
+    }
+  }
+
+  return filled;
 }
 
 /**
