@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   gdriveClientId: '',
   gdriveFolder: 'SwingLab_NASMO',
   aiMode: 'proxy', // 'proxy' (invite code) or 'personal' (BYOK)
-  proxyUrl: '',
+  proxyUrl: 'https://swinglab-ai-proxy.innorkc.workers.dev',
   accessCode: '',
   geminiKey: '',
   geminiModel: 'gemini-4-hydrogen',
