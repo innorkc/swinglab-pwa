@@ -55,6 +55,83 @@ function smoothSeries(arr, radius = 1) {
   });
 }
 
+/**
+ * Build an occlusion-resistant, outlier-filtered, smoothed hand trajectory.
+ * Prevents wild spikes when hands pass behind the head or torso in Face-On view.
+ */
+export function buildCleanHandPath(frames) {
+  const n = frames.length;
+  const pts = [];
+
+  for (let i = 0; i < n; i++) {
+    const lm = frames[i]?.landmarks;
+    if (!lm || lm.length < 17) {
+      pts.push(pts.length ? { ...pts[pts.length - 1], occluded: true } : { x: 0.5, y: 0.5, occluded: true });
+      continue;
+    }
+    const lw = lm[LM.L_WRIST];
+    const rw = lm[LM.R_WRIST];
+    const lv = lw.v ?? 1;
+    const rv = rw.v ?? 1;
+
+    let x, y;
+    let occluded = false;
+
+    if (lv >= 0.45 && rv >= 0.45) {
+      // Both wrists visible: confidence-weighted average
+      const wSum = lv + rv;
+      x = (lw.x * lv + rw.x * rv) / wSum;
+      y = (lw.y * lv + rw.y * rv) / wSum;
+    } else if (lv >= 0.45) {
+      x = lw.x;
+      y = lw.y;
+    } else if (rv >= 0.45) {
+      x = rw.x;
+      y = rw.y;
+    } else {
+      // Both occluded (e.g. behind head): keep weighted avg but mark occluded for outlier check
+      x = (lw.x + rw.x) / 2;
+      y = (lw.y + rw.y) / 2;
+      occluded = true;
+    }
+
+    pts.push({ x, y, occluded });
+  }
+
+  // Outlier spike rejection (2 passes): if a point jumps abnormally far from its neighbors, interpolate it
+  const maxStep = 0.14;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < n - 1; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const next = pts[i + 1];
+      const dPrev = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      const dNext = Math.hypot(cur.x - next.x, cur.y - next.y);
+      const dSpan = Math.hypot(next.x - prev.x, next.y - prev.y);
+
+      if ((dPrev > maxStep && dNext > maxStep) || (cur.occluded && dPrev > 0.08 && dSpan < dPrev)) {
+        pts[i] = {
+          x: (prev.x + next.x) / 2,
+          y: (prev.y + next.y) / 2,
+          occluded: cur.occluded
+        };
+      }
+    }
+  }
+
+  // Weighted smoothing pass (0.25, 0.5, 0.25)
+  const smoothed = pts.map((p, i) => {
+    if (i === 0 || i === n - 1) return p;
+    return {
+      x: pts[i - 1].x * 0.25 + p.x * 0.5 + pts[i + 1].x * 0.25,
+      y: pts[i - 1].y * 0.25 + p.y * 0.5 + pts[i + 1].y * 0.25,
+      occluded: p.occluded
+    };
+  });
+
+  return smoothed;
+}
+
 function round1(n) {
   return Math.round(n * 10) / 10;
 }
@@ -99,11 +176,10 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
   const leadEl = isRight ? LM.L_ELBOW : LM.R_ELBOW;
   const leadWr = isRight ? LM.L_WRIST : LM.R_WRIST;
 
-  // Hand midpoint trajectory
-  const handXRaw = frames.map((f) => mid(f.landmarks[LM.L_WRIST], f.landmarks[LM.R_WRIST]).x);
-  const handYRaw = frames.map((f) => mid(f.landmarks[LM.L_WRIST], f.landmarks[LM.R_WRIST]).y);
-  const handX = smoothSeries(handXRaw, 1);
-  const handY = smoothSeries(handYRaw, 1);
+  // Occlusion-resistant, smoothed hand midpoint trajectory
+  const cleanHands = buildCleanHandPath(frames);
+  const handX = cleanHands.map((p) => p.x);
+  const handY = cleanHands.map((p) => p.y);
 
   // Hand speed per frame
   const handSpeed = frames.map((_, i) => {
