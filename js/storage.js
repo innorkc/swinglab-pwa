@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   geminiKey: '',
   geminiModel: 'gemini-4-hydrogen',
   poseModel: 'full',
-  analysisFps: 20
+  analysisFps: 30
 };
 
 export function loadSettings() {
