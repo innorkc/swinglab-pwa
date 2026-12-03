@@ -21,7 +21,7 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>SwingLab</h1>
-        <span class="badge-sub">정면·후면 자동 · v18</span>
+        <span class="badge-sub">정면·후면 자동 · v19</span>
       </div>
       <div class="header-actions" style="display:flex;gap:6px;align-items:center;">
         <button id="btn-install-pwa" class="chip-btn hidden" title="앱 설치" style="border-color:var(--accent);color:var(--accent);">
@@ -373,11 +373,11 @@
             </select>
           </div>
           <div class="field full">
-            <label for="setting-fps">분석 샘플링 속도 (모바일 권장: 20fps)</label>
+            <label for="setting-fps">분석 샘플링 속도 (나스모 60fps 대응)</label>
             <select id="setting-fps">
-              <option value="15">15 fps (빠른 분석 · 저사양)</option>
-              <option value="20" selected>20 fps (균형 · 모바일 권장)</option>
-              <option value="25">25 fps (고정밀 · 약간 느림)</option>
+              <option value="20">20 fps (빠른 분석)</option>
+              <option value="30" selected>30 fps (균형 · 추천)</option>
+              <option value="60">60 fps (초정밀 · 원본 60FPS 임팩트 전체 분석)</option>
             </select>
           </div>
           <div class="btn-row">
@@ -401,7 +401,7 @@
             <li>하단 <strong>공유 버튼(□↑) → 홈 화면에 추가</strong>를 선택합니다.</li>
           </ol>
           <div class="btn-row" style="margin-top:12px;">
-            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v18)</button>
+            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v19)</button>
           </div>
         </div>
       </section>
@@ -431,6 +431,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=18"></script>
+  <script type="module" src="./js/app.js?v=19"></script>
 </body>
 </html>
