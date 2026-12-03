@@ -162,7 +162,17 @@ ${baselineBlock}
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 220)}`);
+    if (res.status === 429) {
+      throw new Error(
+        `할당량 초과(429): "${model}" 모델은 무료 티어 한도가 없거나 초과되었습니다. 설정 탭에서 flash-lite 또는 2.5-flash 모델로 변경해 보세요.`
+      );
+    }
+    if (res.status === 404) {
+      throw new Error(
+        `모델 없음(404): "${model}" 모델을 이 API 키에서 사용할 수 없습니다. 설정 탭에서 "최신 모델 불러오기"를 눌러 다른 모델을 선택해 주세요.`
+      );
+    }
+    throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 180)}`);
   }
 
   const data = await res.json();
