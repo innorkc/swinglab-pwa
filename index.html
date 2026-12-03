@@ -331,31 +331,59 @@
           <div class="card-head">
             <h2>🤖 Gemini 4 AI 코칭 설정</h2>
           </div>
-          <p class="hint">
-            <strong>Google AI Studio</strong>에서 발급한 API 키(<code>AQ....</code> 또는 <code>AIza...</code>)를 입력하세요. (카드를 등록하지 않으면 무료 티어로만 동작해 과금되지 않습니다)
-          </p>
+
           <div class="field full">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <label for="setting-gemini-key">Gemini API Key (AQ.... / AIza...)</label>
-              <button type="button" id="btn-toggle-key-vis" class="text-btn">👁️ 키 보기</button>
-            </div>
-            <input type="password" id="setting-gemini-key" placeholder="AQ.... 또는 AIza... 키 입력" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <label for="setting-ai-mode">연결 방식</label>
+            <select id="setting-ai-mode">
+              <option value="proxy">🎟️ 초대 비밀번호 모드 (지인용 · 키 발급 불필요)</option>
+              <option value="personal">🔑 개인 Gemini API 키 직접 입력</option>
+            </select>
           </div>
+
+          <!-- Proxy / Invite Code Fields -->
+          <div id="ai-mode-proxy-fields">
+            <p class="hint">
+              운영자가 공유한 <strong>중계 서버 주소</strong>와 <strong>초대 비밀번호</strong>만 입력하면 API 키 없이 바로 AI 코칭을 받을 수 있습니다.
+            </p>
+            <div class="field full">
+              <label for="setting-proxy-url">중계 서버 주소 (Cloudflare Worker URL)</label>
+              <input type="url" id="setting-proxy-url" placeholder="https://swinglab-ai-proxy.xxxx.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </div>
+            <div class="field full">
+              <label for="setting-access-code">초대 비밀번호</label>
+              <input type="password" id="setting-access-code" placeholder="운영자에게 받은 비밀번호 입력" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </div>
+          </div>
+
+          <!-- Personal BYOK Fields -->
+          <div id="ai-mode-personal-fields" class="hidden">
+            <p class="hint">
+              <strong>Google AI Studio</strong>에서 발급한 개인 API 키(<code>AQ....</code> 또는 <code>AIza...</code>)를 입력하세요. (카드를 등록하지 않으면 과금되지 않습니다)
+            </p>
+            <div class="field full">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <label for="setting-gemini-key">Gemini API Key (AQ.... / AIza...)</label>
+                <button type="button" id="btn-toggle-key-vis" class="text-btn">👁️ 키 보기</button>
+              </div>
+              <input type="password" id="setting-gemini-key" placeholder="AQ.... 또는 AIza... 키 입력" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            </div>
+          </div>
+
           <div class="field full">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <label for="setting-gemini-model">모델명 (테스트 시 무료 모델 자동 선택)</label>
+              <label for="setting-gemini-model">모델명</label>
               <button type="button" id="btn-fetch-models" class="text-btn">🔄 최신 모델 불러오기</button>
             </div>
             <select id="setting-gemini-model">
               <option value="gemini-4-hydrogen" selected>gemini-4-hydrogen (무료 추천 · Gemini 4)</option>
               <option value="gemini-3.8-flash">gemini-3.8-flash (무료 · Flash 3.8)</option>
               <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (무료 · 초경량)</option>
-              <option value="gemini-4-neon">gemini-4-neon (Gemini 4 Neon · 결제 필요)</option>
-              <option value="gemini-4-argon">gemini-4-argon (Gemini 4 Argon · 결제 필요)</option>
+              <option value="gemini-4-neon">gemini-4-neon (Pro · Gemini 4 Neon)</option>
+              <option value="gemini-4-argon">gemini-4-argon (Pro · Gemini 4 Argon)</option>
             </select>
           </div>
           <div class="btn-row">
-            <button type="button" id="btn-test-gemini" class="secondary-btn">🧪 무료 모델 자동 연결</button>
+            <button type="button" id="btn-test-gemini" class="secondary-btn">🧪 AI 연결 테스트</button>
             <button type="button" id="btn-save-settings" class="primary-btn" style="flex:1;">설정 저장</button>
           </div>
           <div id="gemini-test-log" class="log-box hidden"></div>
@@ -421,6 +449,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=101"></script>
+  <script type="module" src="./js/app.js?v=102"></script>
 </body>
 </html>
