@@ -210,11 +210,30 @@ export function detectCameraView(frames, addressIdx = 0) {
   };
 }
 
+function getClubGroup(club = '') {
+  if (/드라이버|우드|유틸/.test(club)) return 'driver';
+  if (/웨지/.test(club)) return 'wedge';
+  return 'iron';
+}
+
+export function getClubGroupLabel(club = '') {
+  const g = getClubGroup(club);
+  if (g === 'driver') return '드라이버·우드 기준';
+  if (g === 'wedge') return '웨지 기준';
+  return '아이언 기준';
+}
+
 /**
- * Unified swing analysis entrypoint supporting both Face-On and Down-the-Line views.
- * Optional `overridePhases` allows instant recalculation when the user pins a custom frame.
+ * Unified swing analysis entrypoint supporting both Face-On and Down-the-Line views,
+ * with club-specific biomechanics evaluation thresholds.
  */
-export function computeSwingMetrics(rawFrames, handedness = 'right', requestedView = 'auto', overridePhases = null) {
+export function computeSwingMetrics(
+  rawFrames,
+  handedness = 'right',
+  requestedView = 'auto',
+  overridePhases = null,
+  club = '미들아이언(7-8I)'
+) {
   const frames = normalizeFrames(rawFrames);
   const n = frames.length;
 
@@ -243,11 +262,12 @@ export function computeSwingMetrics(rawFrames, handedness = 'right', requestedVi
 
   const detected = detectCameraView(frames, addressIdx);
   const viewType = requestedView === 'face-on' || requestedView === 'dtl' ? requestedView : detected.viewType;
+  const clubGroup = getClubGroup(club);
 
   if (viewType === 'dtl') {
-    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl', overridePhases);
+    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl', overridePhases, clubGroup);
   }
-  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on', overridePhases);
+  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on', overridePhases, clubGroup);
 }
 
 // Keep backward-compatible alias
@@ -259,7 +279,7 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
  * Face-On (정면) phase detection & metrics.
  * Strictly requires Backswing Top to be on the trail (away-from-target) side BEFORE crossing into Finish.
  */
-function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null) {
+function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null, clubGroup = 'iron') {
   const n = frames.length;
   const isRight = handedness !== 'left';
   const leadSh = isRight ? LM.L_SHOULDER : LM.R_SHOULDER;
@@ -413,10 +433,11 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
 
   return {
     viewType: 'face-on',
+    clubGroup,
     autoDetected,
     phases,
     metrics,
-    evaluations: buildFaceOnEvaluations(metrics),
+    evaluations: buildFaceOnEvaluations(metrics, clubGroup),
     normalizedFrames: frames
   };
 }
@@ -425,7 +446,7 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
  * Down-the-Line (후면/DTL) phase detection & biomechanics metrics:
  * Early Extension (배치기), Spine Posture Retention, OTT vs Shallowing, Hand Depth, Head Forward/Drop.
  */
-function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null) {
+function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null, clubGroup = 'iron') {
   const n = frames.length;
   const addrLm = frames[addressIdx].landmarks;
 
@@ -577,15 +598,34 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
 
   return {
     viewType: 'dtl',
+    clubGroup,
     autoDetected,
     phases,
     metrics,
-    evaluations: buildDtlEvaluations(metrics),
+    evaluations: buildDtlEvaluations(metrics, clubGroup),
     normalizedFrames: frames
   };
 }
 
-export function buildFaceOnEvaluations(m) {
+export function buildFaceOnEvaluations(m, clubGroup = 'iron') {
+  const isDriver = clubGroup === 'driver';
+  const isWedge = clubGroup === 'wedge';
+
+  const swayGood = isWedge ? 10 : isDriver ? 16 : 14;
+  const swayWarn = isWedge ? 18 : 24;
+
+  const slideMin = isWedge ? 4 : isDriver ? 6 : 10;
+  const slideMax = isWedge ? 24 : isDriver ? 28 : 32;
+
+  const spineMin = isDriver ? 10 : 5;
+  const spineMax = isDriver ? 28 : 22;
+
+  const hfGood = isDriver ? -3 : isWedge ? 6 : 4;
+  const hfWarn = isDriver ? -10 : isWedge ? 0 : -3;
+
+  const tempoMin = isWedge ? 2.0 : 2.2;
+  const tempoMax = isWedge ? 4.0 : 3.8;
+
   return [
     {
       key: 'headSwayTopPct',
@@ -593,13 +633,13 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.headSwayTopPct > 0 ? '+' : ''}${m.headSwayTopPct}%`,
       raw: m.headSwayTopPct,
       unit: '%',
-      status: Math.abs(m.headSwayTopPct) <= 14 ? 'good' : Math.abs(m.headSwayTopPct) <= 24 ? 'warn' : 'bad',
+      status: Math.abs(m.headSwayTopPct) <= swayGood ? 'good' : Math.abs(m.headSwayTopPct) <= swayWarn ? 'warn' : 'bad',
       note:
-        m.headSwayTopPct > 14
-          ? '백스윙 시 머리가 뒤로 밀림 (뒷땅·슬라이스 유발)'
-          : m.headSwayTopPct < -10
+        m.headSwayTopPct > swayGood
+          ? `백스윙 시 머리가 뒤로 밀림 (기준 ±${swayGood}% 이내)`
+          : m.headSwayTopPct < -swayGood
           ? '백스윙 시 머리가 타겟 쪽으로 쏠림 (역피벗 주의)'
-          : '안정적인 머리 축 유지'
+          : `안정적인 머리 축 유지 (기준 ±${swayGood}%)`
     },
     {
       key: 'headDropImpactPct',
@@ -626,13 +666,13 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.hipSlideImpactPct > 0 ? '+' : ''}${m.hipSlideImpactPct}%`,
       raw: m.hipSlideImpactPct,
       unit: '%',
-      status: m.hipSlideImpactPct >= 8 && m.hipSlideImpactPct <= 32 ? 'good' : m.hipSlideImpactPct < 2 ? 'bad' : 'warn',
+      status: m.hipSlideImpactPct >= slideMin && m.hipSlideImpactPct <= slideMax ? 'good' : m.hipSlideImpactPct < 2 ? 'bad' : 'warn',
       note:
-        m.hipSlideImpactPct < 8
-          ? '하체 체중 이동 부족 (체중이 뒤에 남음 — 훅/뒷땅 유발)'
-          : m.hipSlideImpactPct > 32
-          ? '골반이 타겟 쪽으로 과하게 밀림 (슬라이드)'
-          : '이상적인 타겟 방향 체중 이동'
+        m.hipSlideImpactPct < slideMin
+          ? `하체 체중 이동 부족 (권장 +${slideMin}~+${slideMax}%)`
+          : m.hipSlideImpactPct > slideMax
+          ? '골반이 타겟 쪽으로 과하게 밀림 (슬라이드 주의)'
+          : `적절한 타겟 방향 체중 이동 (권장 +${slideMin}~+${slideMax}%)`
     },
     {
       key: 'spineTiltImpact',
@@ -640,13 +680,15 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.spineTiltImpact}°`,
       raw: m.spineTiltImpact,
       unit: '°',
-      status: m.spineTiltImpact >= 5 && m.spineTiltImpact <= 24 ? 'good' : m.spineTiltImpact < 0 ? 'bad' : 'warn',
+      status: m.spineTiltImpact >= spineMin && m.spineTiltImpact <= spineMax ? 'good' : m.spineTiltImpact < (isDriver ? 4 : 0) ? 'bad' : 'warn',
       note:
         m.spineTiltTop < -3
           ? `백스윙 탑 역피벗(${m.spineTiltTop}°) 감지`
-          : m.spineTiltImpact < 5
-          ? '상체가 타겟 쪽으로 덤비는 경향 (아웃-인 슬라이스 주의)'
-          : '공 뒤에서 안정적인 임팩트 각도 유지'
+          : m.spineTiltImpact < spineMin
+          ? isDriver
+            ? `드라이버 기준 상체가 타겟 쪽으로 덤빔 (권장 ${spineMin}~${spineMax}°)`
+            : `상체가 타겟 쪽으로 덤비는 경향 (권장 ${spineMin}~${spineMax}°)`
+          : `공 뒤에서 안정적인 임팩트 각도 (권장 ${spineMin}~${spineMax}°)`
     },
     {
       key: 'handFirstPct',
@@ -654,13 +696,15 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.handFirstPct > 0 ? '+' : ''}${m.handFirstPct}%`,
       raw: m.handFirstPct,
       unit: '%',
-      status: m.handFirstPct >= 3 ? 'good' : m.handFirstPct >= -5 ? 'warn' : 'bad',
+      status: m.handFirstPct >= hfGood ? 'good' : m.handFirstPct >= hfWarn ? 'warn' : 'bad',
       note:
-        m.handFirstPct < -5
+        m.handFirstPct < hfWarn
           ? '손이 공보다 뒤에 있음 (캐스팅/플리핑 경향)'
-          : m.handFirstPct < 3
-          ? '핸드퍼스트가 다소 약함'
-          : '손이 공을 리드하는 좋은 임팩트'
+          : m.handFirstPct < hfGood
+          ? `핸드퍼스트가 다소 약함 (기준 +${hfGood}% 이상)`
+          : isDriver
+          ? '드라이버 어퍼블로우에 적합한 정상 손 위치'
+          : `손이 공을 리드하는 좋은 임팩트 (기준 +${hfGood}% 이상)`
     },
     {
       key: 'leadArmFollowDeg',
@@ -682,8 +726,8 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.hipSwayTopPct > 0 ? '+' : ''}${m.hipSwayTopPct}%`,
       raw: m.hipSwayTopPct,
       unit: '%',
-      status: Math.abs(m.hipSwayTopPct) <= 16 ? 'good' : Math.abs(m.hipSwayTopPct) <= 26 ? 'warn' : 'bad',
-      note: m.hipSwayTopPct > 16 ? '백스윙 시 골반이 우측으로 밀림 (회전 대신 스웨이)' : '제자리에서 안정적인 골반 회전'
+      status: Math.abs(m.hipSwayTopPct) <= (isWedge ? 12 : 16) ? 'good' : Math.abs(m.hipSwayTopPct) <= 26 ? 'warn' : 'bad',
+      note: m.hipSwayTopPct > (isWedge ? 12 : 16) ? '백스윙 시 골반이 우측으로 밀림 (회전 대신 스웨이)' : '제자리에서 안정적인 골반 회전'
     },
     {
       key: 'tempoRatio',
@@ -691,13 +735,20 @@ export function buildFaceOnEvaluations(m) {
       value: `${m.tempoRatio} : 1`,
       raw: m.tempoRatio,
       unit: ':1',
-      status: m.tempoRatio >= 2.2 && m.tempoRatio <= 3.8 ? 'good' : 'warn',
+      status: m.tempoRatio >= tempoMin && m.tempoRatio <= tempoMax ? 'good' : 'warn',
       note: `백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s (권장 2.5~3.5:1)`
     }
   ];
 }
 
-export function buildDtlEvaluations(m) {
+export function buildDtlEvaluations(m, clubGroup = 'iron') {
+  const isDriver = clubGroup === 'driver';
+  const isWedge = clubGroup === 'wedge';
+
+  const eeGood = isDriver ? 12 : isWedge ? 9 : 10;
+  const spineGood = isDriver ? 7 : 6;
+  const depthMin = isDriver ? -8 : -5;
+
   return [
     {
       key: 'earlyExtensionPct',
@@ -705,13 +756,13 @@ export function buildDtlEvaluations(m) {
       value: `${m.earlyExtensionPct > 0 ? '+' : ''}${m.earlyExtensionPct}%`,
       raw: m.earlyExtensionPct,
       unit: '%',
-      status: m.earlyExtensionPct <= 10 ? 'good' : m.earlyExtensionPct <= 20 ? 'warn' : 'bad',
+      status: m.earlyExtensionPct <= eeGood ? 'good' : m.earlyExtensionPct <= eeGood + 10 ? 'warn' : 'bad',
       note:
-        m.earlyExtensionPct > 20
+        m.earlyExtensionPct > eeGood + 10
           ? '임팩트 시 골반이 공 쪽으로 크게 튀어나옴 (배치기 — 생크·푸시·훅 원인)'
-          : m.earlyExtensionPct > 10
-          ? '골반이 약간 앞으로 밀림 — 엉덩이 선 유지 의식 필요'
-          : '어드레스 엉덩이 선을 잘 유지한 임팩트'
+          : m.earlyExtensionPct > eeGood
+          ? `골반이 약간 앞으로 밀림 (기준 ${eeGood}% 이하)`
+          : `어드레스 엉덩이 선을 잘 유지 (기준 ${eeGood}% 이하)`
     },
     {
       key: 'spineLossDeg',
@@ -719,9 +770,9 @@ export function buildDtlEvaluations(m) {
       value: `${m.spineLossDeg > 0 ? '↑' : '↓'}${Math.abs(m.spineLossDeg)}°`,
       raw: m.spineLossDeg,
       unit: '°',
-      status: Math.abs(m.spineLossDeg) <= 6 ? 'good' : Math.abs(m.spineLossDeg) <= 12 ? 'warn' : 'bad',
+      status: Math.abs(m.spineLossDeg) <= spineGood ? 'good' : Math.abs(m.spineLossDeg) <= 12 ? 'warn' : 'bad',
       note:
-        m.spineLossDeg > 8
+        m.spineLossDeg > spineGood
           ? `어드레스(${m.spinePostureAddr}°) 대비 임팩트(${m.spinePostureImpact}°) 상체 들림`
           : `전경각 안정 유지 (어드레스 ${m.spinePostureAddr}° → 임팩트 ${m.spinePostureImpact}°)`
     },
@@ -745,9 +796,9 @@ export function buildDtlEvaluations(m) {
       value: `${m.topHandDepthPct > 0 ? '+' : ''}${m.topHandDepthPct}%`,
       raw: m.topHandDepthPct,
       unit: '%',
-      status: m.topHandDepthPct >= -5 && m.topHandDepthPct <= 35 ? 'good' : 'warn',
+      status: m.topHandDepthPct >= depthMin && m.topHandDepthPct <= 38 ? 'good' : 'warn',
       note:
-        m.topHandDepthPct < -5
+        m.topHandDepthPct < depthMin
           ? '탑에서 손이 몸 앞쪽에 있음 (깊이 부족 — 가파른 다운스윙 유발)'
           : '충분한 어깨 회전으로 확보된 탑 손 깊이'
     },
@@ -757,7 +808,7 @@ export function buildDtlEvaluations(m) {
       value: `${m.impactHandRisePct > 0 ? '+' : ''}${m.impactHandRisePct}%`,
       raw: m.impactHandRisePct,
       unit: '%',
-      status: m.impactHandRisePct <= 12 ? 'good' : m.impactHandRisePct <= 22 ? 'warn' : 'bad',
+      status: m.impactHandRisePct <= (isDriver ? 15 : 12) ? 'good' : m.impactHandRisePct <= 22 ? 'warn' : 'bad',
       note:
         m.impactHandRisePct > 18
           ? '임팩트 시 손이 어드레스보다 많이 들림 (토우 히트·슬라이스 주의)'
