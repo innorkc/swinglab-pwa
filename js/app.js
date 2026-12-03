@@ -171,6 +171,7 @@ async function handleRunAnalysis() {
     const handedness = $('input-handed').value;
     const rawResult = await analyzeVideoFile(file, {
       fps: state.settings.analysisFps || 20,
+      poseModel: state.settings.poseModel || 'full',
       onProgress: setProgress
     });
 
@@ -716,6 +717,7 @@ function initSettingsUI() {
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
   $('setting-gemini-model').value = state.settings.geminiModel || 'gemini-2.5-flash';
+  $('setting-pose-model').value = state.settings.poseModel || 'full';
   $('setting-fps').value = String(state.settings.analysisFps || 20);
   updateDriveStatusUI();
 }
@@ -837,6 +839,15 @@ function bindEvents() {
       analysisFps: Number($('setting-fps').value) || 20
     });
     showToast('설정이 저장되었습니다.');
+  });
+
+  $('setting-pose-model').addEventListener('change', () => {
+    state.settings = saveSettings({ poseModel: $('setting-pose-model').value });
+    showToast(
+      state.settings.poseModel === 'heavy'
+        ? 'Heavy 최고정밀 모델로 변경되었습니다.'
+        : 'Full 균형 모델로 변경되었습니다.'
+    );
   });
 
   $('setting-fps').addEventListener('change', () => {
