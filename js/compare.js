@@ -162,7 +162,8 @@ export class SwingComparator {
       headBox: true,
       spine: true,
       hipLine: true,
-      handPath: true
+      handPath: true,
+      viewType: swing.viewType || swing.metrics?.viewType || 'face-on'
     });
   }
 
@@ -194,16 +195,36 @@ export class SwingComparator {
   _renderDeltaTable() {
     const a = this.swingA.metrics;
     const b = this.swingB.metrics;
-    const rows = [
-      { label: '머리 스웨이 (탑)', va: a.headSwayTopPct, vb: b.headSwayTopPct, unit: '%', warnDiff: 8 },
-      { label: '머리 업다운 (임팩트)', va: a.headDropImpactPct, vb: b.headDropImpactPct, unit: '%', warnDiff: 7 },
-      { label: '임팩트 체중이동', va: a.hipSlideImpactPct, vb: b.hipSlideImpactPct, unit: '%', warnDiff: 8 },
-      { label: '척추 기울기 (임팩트)', va: a.spineTiltImpact, vb: b.spineTiltImpact, unit: '°', warnDiff: 5 },
-      { label: '핸드퍼스트', va: a.handFirstPct, vb: b.handFirstPct, unit: '%', warnDiff: 6 },
-      { label: '왼팔 펴짐 (팔로우)', va: a.leadArmFollowDeg, vb: b.leadArmFollowDeg, unit: '°', warnDiff: 10 },
-      { label: '백스윙 골반 스웨이', va: a.hipSwayTopPct, vb: b.hipSwayTopPct, unit: '%', warnDiff: 8 },
-      { label: '스윙 템포 비율', va: a.tempoRatio, vb: b.tempoRatio, unit: ':1', warnDiff: 0.6 }
-    ];
+    const viewA = this.swingA.viewType || a.viewType || 'face-on';
+    const viewB = this.swingB.viewType || b.viewType || 'face-on';
+
+    if (viewA !== viewB) {
+      this.els.deltaTable.innerHTML = `<div class="empty-state">샷 A(${viewA === 'dtl' ? '후면' : '정면'})와 샷 B(${viewB === 'dtl' ? '후면' : '정면'})의 촬영 각도가 다릅니다. 같은 각도의 샷끼리 선택하면 정량 차이표가 표시됩니다.</div>`;
+      return;
+    }
+
+    const rows =
+      viewA === 'dtl'
+        ? [
+            { label: '배치기 (얼리 익스텐션)', va: a.earlyExtensionPct, vb: b.earlyExtensionPct, unit: '%', warnDiff: 7 },
+            { label: '척추 숙임 변화', va: a.spineLossDeg, vb: b.spineLossDeg, unit: '°', warnDiff: 5 },
+            { label: '엎어침 vs 샬로잉', va: a.ottShiftPct, vb: b.ottShiftPct, unit: '%', warnDiff: 8 },
+            { label: '백스윙 탑 손 깊이', va: a.topHandDepthPct, vb: b.topHandDepthPct, unit: '%', warnDiff: 8 },
+            { label: '임팩트 손 들림', va: a.impactHandRisePct, vb: b.impactHandRisePct, unit: '%', warnDiff: 7 },
+            { label: '머리 앞뒤 움직임', va: a.headForwardPct, vb: b.headForwardPct, unit: '%', warnDiff: 7 },
+            { label: '머리 업다운 (임팩트)', va: a.headDropImpactPct, vb: b.headDropImpactPct, unit: '%', warnDiff: 7 },
+            { label: '스윙 템포 비율', va: a.tempoRatio, vb: b.tempoRatio, unit: ':1', warnDiff: 0.6 }
+          ]
+        : [
+            { label: '머리 스웨이 (탑)', va: a.headSwayTopPct, vb: b.headSwayTopPct, unit: '%', warnDiff: 8 },
+            { label: '머리 업다운 (임팩트)', va: a.headDropImpactPct, vb: b.headDropImpactPct, unit: '%', warnDiff: 7 },
+            { label: '임팩트 체중이동', va: a.hipSlideImpactPct, vb: b.hipSlideImpactPct, unit: '%', warnDiff: 8 },
+            { label: '척추 기울기 (임팩트)', va: a.spineTiltImpact, vb: b.spineTiltImpact, unit: '°', warnDiff: 5 },
+            { label: '핸드퍼스트', va: a.handFirstPct, vb: b.handFirstPct, unit: '%', warnDiff: 6 },
+            { label: '왼팔 펴짐 (팔로우)', va: a.leadArmFollowDeg, vb: b.leadArmFollowDeg, unit: '°', warnDiff: 10 },
+            { label: '백스윙 골반 스웨이', va: a.hipSwayTopPct, vb: b.hipSwayTopPct, unit: '%', warnDiff: 8 },
+            { label: '스윙 템포 비율', va: a.tempoRatio, vb: b.tempoRatio, unit: ':1', warnDiff: 0.6 }
+          ];
 
     const header = `
       <div class="delta-row header">
