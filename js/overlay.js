@@ -26,7 +26,8 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     headBox = true,
     spine = true,
     hipLine = true,
-    handPath = true
+    handPath = true,
+    viewType = 'face-on'
   } = options;
 
   const cur = frames[frameIdx]?.landmarks;
@@ -38,18 +39,22 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
   // 1. Address Head Reference Box
   if (headBox) {
     const ah = addr[LM.NOSE];
-    const shW = Math.hypot(
-      (addr[LM.L_SHOULDER].x - addr[LM.R_SHOULDER].x) * w,
-      (addr[LM.L_SHOULDER].y - addr[LM.R_SHOULDER].y) * h
-    );
-    const r = Math.max(16, shW * 0.28);
+    const shMid = {
+      x: ((addr[LM.L_SHOULDER].x + addr[LM.R_SHOULDER].x) / 2) * w,
+      y: ((addr[LM.L_SHOULDER].y + addr[LM.R_SHOULDER].y) / 2) * h
+    };
+    const hipMid = {
+      x: ((addr[LM.L_HIP].x + addr[LM.R_HIP].x) / 2) * w,
+      y: ((addr[LM.L_HIP].y + addr[LM.R_HIP].y) / 2) * h
+    };
+    const torsoPx = Math.hypot(shMid.x - hipMid.x, shMid.y - hipMid.y);
+    const r = Math.max(15, torsoPx * 0.16);
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
     ctx.strokeRect(ah.x * w - r, ah.y * h - r, r * 2, r * 2);
     ctx.setLineDash([]);
 
-    // Current head dot
     const ch = cur[LM.NOSE];
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
@@ -57,16 +62,16 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     ctx.fill();
   }
 
-  // 2. Address Vertical Hip Reference Line (checks sway & slide)
+  // 2. Hip Reference Line (Face-On: Sway/Slide center line | DTL: Butt Line for Early Extension)
   if (hipLine) {
     const aHipX = ((addr[LM.L_HIP].x + addr[LM.R_HIP].x) / 2) * w;
     const aHipY = ((addr[LM.L_HIP].y + addr[LM.R_HIP].y) / 2) * h;
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.75)';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = viewType === 'dtl' ? 'rgba(239, 68, 68, 0.85)' : 'rgba(245, 158, 11, 0.75)';
+    ctx.lineWidth = viewType === 'dtl' ? 2.2 : 1.8;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
-    ctx.moveTo(aHipX, aHipY - h * 0.16);
-    ctx.lineTo(aHipX, aHipY + h * 0.22);
+    ctx.moveTo(aHipX, aHipY - h * 0.22);
+    ctx.lineTo(aHipX, aHipY + h * 0.28);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -113,8 +118,23 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     }
   }
 
-  // 4. Spine Axis (Hip mid -> Shoulder mid)
+  // 4. Spine Axis (On DTL, also draw dashed address posture line to visualize posture loss)
   if (spine) {
+    if (viewType === 'dtl') {
+      const aHipX = ((addr[LM.L_HIP].x + addr[LM.R_HIP].x) / 2) * w;
+      const aHipY = ((addr[LM.L_HIP].y + addr[LM.R_HIP].y) / 2) * h;
+      const aShX = ((addr[LM.L_SHOULDER].x + addr[LM.R_SHOULDER].x) / 2) * w;
+      const aShY = ((addr[LM.L_SHOULDER].y + addr[LM.R_SHOULDER].y) / 2) * h;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(aHipX, aHipY);
+      ctx.lineTo(aShX, aShY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     const hipX = ((cur[LM.L_HIP].x + cur[LM.R_HIP].x) / 2) * w;
     const hipY = ((cur[LM.L_HIP].y + cur[LM.R_HIP].y) / 2) * h;
     const shX = ((cur[LM.L_SHOULDER].x + cur[LM.R_SHOULDER].x) / 2) * w;
