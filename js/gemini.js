@@ -9,7 +9,39 @@ function stripDataUrlPrefix(dataUrl) {
   return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
-export async function requestAiCoaching({ apiKey, model = 'gemini-2.5-flash', swing, baselineSwing = null }) {
+/**
+ * Fetch the live list of generateContent-capable Gemini models available for the user's API key.
+ */
+export async function fetchAvailableGeminiModels(apiKey) {
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error('먼저 Gemini API Key를 입력해 주세요.');
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`모델 목록 조회 실패 (${res.status}): ${errText.slice(0, 160)}`);
+  }
+  const data = await res.json();
+  const models = (data.models || [])
+    .filter(
+      (m) =>
+        m.name?.startsWith('models/gemini-') &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        !/embedding|tts|imagen|aqa|robotics/i.test(m.name)
+    )
+    .map((m) => ({
+      id: m.name.replace(/^models\//, ''),
+      displayName: m.displayName || m.name.replace(/^models\//, '')
+    }));
+
+  // Sort newest generation first (reverse lexicographical works well for gemini-3 > gemini-2.5)
+  models.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+  return models;
+}
+
+export async function requestAiCoaching({ apiKey, model = 'gemini-3-flash-preview', swing, baselineSwing = null }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('설정 탭에서 개인 Gemini API 키를 먼저 입력해 주세요.');
   }
