@@ -3,7 +3,7 @@
  * Skeleton, Head Box (address reference), Spine Axis, Hip Guide Line, Hand Path Trajectory.
  */
 
-import { LM, buildCleanHandPath } from './metrics.js';
+import { LM, buildCleanHandPath } from './metrics.js?v=23';
 
 const BONES = [
   [LM.L_SHOULDER, LM.R_SHOULDER],
@@ -76,10 +76,11 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     ctx.setLineDash([]);
   }
 
-  // 3. Hand Path Trajectory (occlusion-filtered & smooth quadratic curves)
+  // 3. Hand Path Trajectory (occlusion-filtered & smooth quadratic curves, capped at Finish)
   if (handPath) {
     const startIdx = phases?.address ?? 0;
-    const endIdx = Math.min(frameIdx, frames.length - 1);
+    const finishCap = phases?.finish ?? frames.length - 1;
+    const endIdx = Math.min(frameIdx, finishCap, frames.length - 1);
     const topIdx = phases?.top ?? endIdx;
 
     if (endIdx > startIdx) {
