@@ -335,6 +335,13 @@
             <h2>⚙️ 분석 옵션 및 백업</h2>
           </div>
           <div class="field full">
+            <label for="setting-pose-model">관절 인식 모델 (저화질 영상은 Heavy 권장)</label>
+            <select id="setting-pose-model">
+              <option value="full" selected>Full (균형 · 빠르고 정확)</option>
+              <option value="heavy">Heavy (저화질·어두운 영상 최고정밀 · 약간 느림)</option>
+            </select>
+          </div>
+          <div class="field full">
             <label for="setting-fps">분석 샘플링 속도 (iPhone 권장: 18~20fps)</label>
             <select id="setting-fps">
               <option value="15">15 fps (빠른 분석 · 저사양)</option>
