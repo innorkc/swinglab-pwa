@@ -212,8 +212,9 @@ export function detectCameraView(frames, addressIdx = 0) {
 
 /**
  * Unified swing analysis entrypoint supporting both Face-On and Down-the-Line views.
+ * Optional `overridePhases` allows instant recalculation when the user pins a custom frame.
  */
-export function computeSwingMetrics(rawFrames, handedness = 'right', requestedView = 'auto') {
+export function computeSwingMetrics(rawFrames, handedness = 'right', requestedView = 'auto', overridePhases = null) {
   const frames = normalizeFrames(rawFrames);
   const n = frames.length;
 
@@ -225,14 +226,18 @@ export function computeSwingMetrics(rawFrames, handedness = 'right', requestedVi
     i === 0 ? 0 : Math.hypot(handX[i] - handX[i - 1], handY[i] - handY[i - 1])
   );
 
-  // 1. Address frame: calmest frame in first 25%
-  const addrWindowEnd = Math.max(2, Math.floor(n * 0.25));
+  // 1. Address frame: calmest frame in first 25% (or user override)
   let addressIdx = 0;
-  let minSpd = Infinity;
-  for (let i = 1; i <= addrWindowEnd; i++) {
-    if (handSpeed[i] < minSpd) {
-      minSpd = handSpeed[i];
-      addressIdx = i;
+  if (overridePhases?.address != null) {
+    addressIdx = Math.max(0, Math.min(n - 4, overridePhases.address));
+  } else {
+    const addrWindowEnd = Math.max(2, Math.floor(n * 0.25));
+    let minSpd = Infinity;
+    for (let i = 1; i <= addrWindowEnd; i++) {
+      if (handSpeed[i] < minSpd) {
+        minSpd = handSpeed[i];
+        addressIdx = i;
+      }
     }
   }
 
@@ -240,9 +245,9 @@ export function computeSwingMetrics(rawFrames, handedness = 'right', requestedVi
   const viewType = requestedView === 'face-on' || requestedView === 'dtl' ? requestedView : detected.viewType;
 
   if (viewType === 'dtl') {
-    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl');
+    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl', overridePhases);
   }
-  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on');
+  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on', overridePhases);
 }
 
 // Keep backward-compatible alias
@@ -252,8 +257,9 @@ export function computeFaceOnMetrics(rawFrames, handedness = 'right') {
 
 /**
  * Face-On (정면) phase detection & metrics.
+ * Strictly requires Backswing Top to be on the trail (away-from-target) side BEFORE crossing into Finish.
  */
-function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, autoDetected) {
+function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null) {
   const n = frames.length;
   const isRight = handedness !== 'left';
   const leadSh = isRight ? LM.L_SHOULDER : LM.R_SHOULDER;
@@ -265,18 +271,38 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
   const targetDir = addrLm[leadSh].x >= addrLm[trailSh].x ? 1 : -1;
   const refScale = Math.max(0.05, dist(addrLm[LM.L_SHOULDER], addrLm[LM.R_SHOULDER]));
 
-  // Top of Backswing
-  const topSearchStart = Math.min(n - 4, addressIdx + 2);
-  const topSearchEnd = Math.min(n - 3, Math.floor(n * 0.78));
-  let topIdx = topSearchStart;
-  let bestTopScore = -Infinity;
-  for (let i = topSearchStart; i <= topSearchEnd; i++) {
-    const heightGain = (handY[addressIdx] - handY[i]) / refScale;
+  // Detect first crossing past address toward target AFTER a real backswing (prevents picking Finish as Top!)
+  let backswingStarted = false;
+  let maxBackMove = 0;
+  let topSearchEnd = Math.min(n - 3, Math.floor(n * 0.8));
+
+  for (let i = addressIdx + 1; i < n - 2; i++) {
     const backMove = ((handX[addressIdx] - handX[i]) * targetDir) / refScale;
-    const score = heightGain * 1.1 + backMove * 0.65;
-    if (score > bestTopScore) {
-      bestTopScore = score;
-      topIdx = i;
+    if (backMove > 0.25) {
+      backswingStarted = true;
+      if (backMove > maxBackMove) maxBackMove = backMove;
+    }
+    // Once hands return past address toward the target side after a backswing, downswing/follow-through has begun
+    if (backswingStarted && maxBackMove > 0.35 && backMove < -0.1) {
+      topSearchEnd = Math.max(addressIdx + 2, i - 1);
+      break;
+    }
+  }
+
+  let topIdx = overridePhases?.top != null ? Math.max(addressIdx + 1, Math.min(n - 3, overridePhases.top)) : addressIdx + 2;
+  if (overridePhases?.top == null) {
+    const topSearchStart = Math.min(topSearchEnd, addressIdx + 2);
+    let bestTopScore = -Infinity;
+    for (let i = topSearchStart; i <= topSearchEnd; i++) {
+      const heightGain = (handY[addressIdx] - handY[i]) / refScale;
+      const backMove = ((handX[addressIdx] - handX[i]) * targetDir) / refScale;
+      // Strongly penalize target-side frames so Finish can never win
+      const sidePenalty = backMove < 0 ? -5.0 : 0;
+      const score = heightGain * 1.15 + backMove * 0.8 + sidePenalty;
+      if (score > bestTopScore) {
+        bestTopScore = score;
+        topIdx = i;
+      }
     }
   }
 
@@ -295,20 +321,22 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
   );
 
   const backswingFrames = Math.max(3, topIdx - startMoveIdx);
-  const impSearchStart = Math.min(n - 2, topIdx + 2);
-  const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.3)));
-  let impactIdx = Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
-  let bestImpScore = -Infinity;
+  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
+  if (overridePhases?.impact == null) {
+    const impSearchStart = Math.min(n - 2, topIdx + 2);
+    const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.15)));
+    let bestImpScore = -Infinity;
 
-  for (let i = impSearchStart; i <= impSearchEnd; i++) {
-    const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / refScale;
-    const dxFromAddr = Math.abs(handX[i] - handX[addressIdx]) / refScale;
-    const fwdVel = ((handX[i] - handX[Math.max(0, i - 1)]) * targetDir) / refScale;
-    const lowBonus = handY[i] / refScale;
-    const score = lowBonus * 0.7 - dyFromAddr * 1.2 - dxFromAddr * 0.8 + fwdVel * 1.1;
-    if (score > bestImpScore) {
-      bestImpScore = score;
-      impactIdx = i;
+    for (let i = impSearchStart; i <= impSearchEnd; i++) {
+      const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / refScale;
+      const dxFromAddr = Math.abs(handX[i] - handX[addressIdx]) / refScale;
+      const fwdVel = ((handX[i] - handX[Math.max(0, i - 1)]) * targetDir) / refScale;
+      const lowBonus = handY[i] / refScale;
+      const score = lowBonus * 0.8 - dyFromAddr * 1.3 - dxFromAddr * 0.9 + fwdVel * 1.1;
+      if (score > bestImpScore) {
+        bestImpScore = score;
+        impactIdx = i;
+      }
     }
   }
 
@@ -397,7 +425,7 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
  * Down-the-Line (후면/DTL) phase detection & biomechanics metrics:
  * Early Extension (배치기), Spine Posture Retention, OTT vs Shallowing, Hand Depth, Head Forward/Drop.
  */
-function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDetected) {
+function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDetected, overridePhases = null) {
   const n = frames.length;
   const addrLm = frames[addressIdx].landmarks;
 
@@ -408,18 +436,31 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
   // Facing direction (+1 if golfer faces right toward the ball, -1 if facing left)
   const facingDir = handX[addressIdx] >= hipAddr.x ? 1 : -1;
 
-  // Top of Backswing (DTL): highest hand position (min Y) + hands pulled behind body
-  const topSearchStart = Math.min(n - 4, addressIdx + 2);
-  const topSearchEnd = Math.min(n - 3, Math.floor(n * 0.78));
-  let topIdx = topSearchStart;
-  let bestTopScore = -Infinity;
-  for (let i = topSearchStart; i <= topSearchEnd; i++) {
-    const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
-    const depthGain = ((handX[addressIdx] - handX[i]) * facingDir) / torsoScale;
-    const score = heightGain * 1.2 + depthGain * 0.45;
-    if (score > bestTopScore) {
-      bestTopScore = score;
-      topIdx = i;
+  // Top of Backswing (DTL): find the FIRST high-hand peak BEFORE hands drop back down for impact!
+  // This guarantees Finish (the second high peak) is never confused with Backswing Top.
+  let topIdx = overridePhases?.top != null ? Math.max(addressIdx + 1, Math.min(n - 3, overridePhases.top)) : addressIdx + 2;
+  if (overridePhases?.top == null) {
+    let peakReached = false;
+    let peakHeight = 0;
+    let bestTopScore = -Infinity;
+    const searchLimit = Math.min(n - 3, Math.floor(n * 0.8));
+
+    for (let i = addressIdx + 2; i <= searchLimit; i++) {
+      const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
+      const depthGain = ((handX[addressIdx] - handX[i]) * facingDir) / torsoScale;
+      if (heightGain > 0.45) {
+        peakReached = true;
+        if (heightGain > peakHeight) peakHeight = heightGain;
+      }
+      // Once hands drop significantly from the first peak, downswing has started -> stop searching for Top
+      if (peakReached && heightGain < peakHeight * 0.45) {
+        break;
+      }
+      const score = heightGain * 1.2 + depthGain * 0.45;
+      if (score > bestTopScore) {
+        bestTopScore = score;
+        topIdx = i;
+      }
     }
   }
 
@@ -439,19 +480,21 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
 
   // Impact (DTL): hands drop back to lowest point near address height after Top
   const backswingFrames = Math.max(3, topIdx - startMoveIdx);
-  const impSearchStart = Math.min(n - 2, topIdx + 2);
-  const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.3)));
-  let impactIdx = Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
-  let bestImpScore = -Infinity;
+  let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + Math.max(2, Math.round(backswingFrames * 0.35)));
+  if (overridePhases?.impact == null) {
+    const impSearchStart = Math.min(n - 2, topIdx + 2);
+    const impSearchEnd = Math.min(n - 2, Math.max(topIdx + 6, Math.round(topIdx + backswingFrames * 1.15)));
+    let bestImpScore = -Infinity;
 
-  for (let i = impSearchStart; i <= impSearchEnd; i++) {
-    const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / torsoScale;
-    const lowBonus = handY[i] / torsoScale;
-    const downSpeed = (handY[i] - handY[Math.max(0, i - 1)]) / torsoScale;
-    const score = lowBonus * 1.1 - dyFromAddr * 1.0 + Math.max(0, downSpeed) * 0.5;
-    if (score > bestImpScore) {
-      bestImpScore = score;
-      impactIdx = i;
+    for (let i = impSearchStart; i <= impSearchEnd; i++) {
+      const dyFromAddr = Math.abs(handY[i] - handY[addressIdx]) / torsoScale;
+      const lowBonus = handY[i] / torsoScale;
+      const downSpeed = (handY[i] - handY[Math.max(0, i - 1)]) / torsoScale;
+      const score = lowBonus * 1.1 - dyFromAddr * 1.0 + Math.max(0, downSpeed) * 0.5;
+      if (score > bestImpScore) {
+        bestImpScore = score;
+        impactIdx = i;
+      }
     }
   }
 
