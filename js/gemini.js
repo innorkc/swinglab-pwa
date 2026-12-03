@@ -9,14 +9,33 @@ function stripDataUrlPrefix(dataUrl) {
   return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
+function isVertexExpressKey(apiKey) {
+  return typeof apiKey === 'string' && apiKey.trim().startsWith('AQ.');
+}
+
 /**
  * Fetch the live list of generateContent-capable Gemini models available for the user's API key.
+ * Supports both AI Studio (AIza...) and Vertex AI Express Mode (AQ....) keys.
  */
 export async function fetchAvailableGeminiModels(apiKey) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('먼저 Gemini API Key를 입력해 주세요.');
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`;
+  const key = apiKey.trim();
+
+  // Vertex AI Express Mode keys (AQ.) do not expose the AI Studio /v1beta/models list endpoint
+  if (isVertexExpressKey(key)) {
+    return [
+      { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon (Vertex Express 추천)' },
+      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon (Vertex Express)' },
+      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon (Vertex Express)' },
+      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' },
+      { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (안정판)' },
+      { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro (안정판)' }
+    ];
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`;
   const res = await fetch(url);
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -36,7 +55,7 @@ export async function fetchAvailableGeminiModels(apiKey) {
       displayName: m.displayName || m.name.replace(/^models\//, '')
     }));
 
-  // Sort newest generation first (reverse lexicographical works well for gemini-3 > gemini-2.5)
+  // Sort newest generation first (reverse lexicographical works well for gemini-4 > gemini-3 > gemini-2.5)
   models.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
   return models;
 }
@@ -114,8 +133,8 @@ ${baselineBlock}
       if (img) {
         parts.push({ text: `[스냅샷: ${labels[key]}]` });
         parts.push({
-          inline_data: {
-            mime_type: 'image/jpeg',
+          inlineData: {
+            mimeType: 'image/jpeg',
             data: stripDataUrlPrefix(img)
           }
         });
@@ -123,18 +142,20 @@ ${baselineBlock}
     }
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const trimmedKey = apiKey.trim();
+  const encodedModel = encodeURIComponent(model);
+  const endpoint = isVertexExpressKey(trimmedKey)
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodeURIComponent(trimmedKey)}`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
 
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts }],
+      contents: [{ role: 'user', parts }],
       generationConfig: {
         temperature: 0.4,
-        maxOutputTokens: 1400
+        maxOutputTokens: 1600
       }
     })
   });
