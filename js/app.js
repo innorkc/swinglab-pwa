@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=20';
-import { computeSwingMetrics, getPhaseLabel } from './metrics.js?v=18';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=21';
 import { drawSwingOverlay } from './overlay.js?v=16';
 import { SwingComparator } from './compare.js?v=16';
 import {
@@ -182,11 +182,14 @@ async function handleRunAnalysis() {
       onProgress: setProgress
     });
 
-    setProgress('촬영 각도 자동 판별 및 생체역학 지표 계산 중...', 95);
+    setProgress('촬영 각도 자동 판별 및 클럽별 지표 계산 중...', 95);
+    const club = $('input-club').value;
     const { viewType, autoDetected, phases, metrics, evaluations, normalizedFrames } = computeSwingMetrics(
       rawResult.frames,
       handedness,
-      requestedView
+      requestedView,
+      null,
+      club
     );
 
     setProgress('핵심 4구간 스냅샷 생성 중...', 98);
@@ -276,7 +279,7 @@ async function openSwingDetail(id) {
   $('res-meta').textContent = parts.join(' · ');
 
   $('metrics-heading').textContent = viewType === 'dtl' ? '후면(DTL) 스윙 정량 지표' : '정면(Face-On) 스윙 정량 지표';
-  $('metrics-view-badge').textContent = viewType === 'dtl' ? '배치기·척추각·궤도 분석' : '체중이동·핸드퍼스트·축 분석';
+  $('metrics-view-badge').textContent = `${getClubGroupLabel(swing.club)} 적용`;
 
   $('btn-toggle-star').textContent = swing.quality === 'good' ? '⭐' : '☆';
 
@@ -849,7 +852,7 @@ function bindEvents() {
     }
 
     const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
-    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, nextOverride);
+    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, nextOverride, swing.club);
     swing.phases = recalculated.phases;
     swing.metrics = recalculated.metrics;
     swing.evaluations = recalculated.evaluations;
