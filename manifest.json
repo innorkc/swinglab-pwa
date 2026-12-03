@@ -1,0 +1,30 @@
+{
+  "name": "SwingLab — 나스모 정면 스윙 분석",
+  "short_name": "SwingLab",
+  "description": "골프존 나스모 정면 스윙 영상 관절 분석, 구질 매칭, 샷 비교 및 AI 코칭 PWA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1116",
+  "theme_color": "#0b1116",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
