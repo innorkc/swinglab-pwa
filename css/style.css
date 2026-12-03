@@ -859,14 +859,16 @@ html, body {
   background: #1e2d3a;
   color: var(--text);
   border: 1px solid var(--accent);
-  padding: 10px 16px;
-  border-radius: 999px;
+  padding: 12px 16px;
+  border-radius: 14px;
   font-size: 13px;
+  line-height: 1.45;
   font-weight: 600;
   z-index: 100;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  max-width: 90vw;
+  width: min(92vw, 420px);
   text-align: center;
+  word-break: keep-all;
 }
 
 .hidden {
