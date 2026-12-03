@@ -25,7 +25,7 @@ import {
   syncAllWithDrive,
   downloadVideoFromDrive
 } from './gdrive.js';
-import { requestAiCoaching } from './gemini.js';
+import { requestAiCoaching, fetchAvailableGeminiModels } from './gemini.js';
 
 // --- App State ---
 const state = {
@@ -716,7 +716,15 @@ function initSettingsUI() {
   $('setting-gdrive-client-id').value = state.settings.gdriveClientId || '';
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
-  $('setting-gemini-model').value = state.settings.geminiModel || 'gemini-2.5-flash';
+  const modelSel = $('setting-gemini-model');
+  const savedModel = state.settings.geminiModel || 'gemini-3-flash-preview';
+  if (![...modelSel.options].some((o) => o.value === savedModel)) {
+    const opt = document.createElement('option');
+    opt.value = savedModel;
+    opt.textContent = savedModel;
+    modelSel.prepend(opt);
+  }
+  modelSel.value = savedModel;
   $('setting-pose-model').value = state.settings.poseModel || 'full';
   $('setting-fps').value = String(state.settings.analysisFps || 20);
   updateDriveStatusUI();
@@ -829,6 +837,33 @@ function bindEvents() {
   // Settings
   $('btn-gdrive-connect').addEventListener('click', handleDriveConnect);
   $('btn-gdrive-sync').addEventListener('click', handleDriveSyncAll);
+
+  $('btn-fetch-models').addEventListener('click', async () => {
+    const key = $('setting-gemini-key').value.trim();
+    const btn = $('btn-fetch-models');
+    btn.disabled = true;
+    btn.textContent = '불러오는 중...';
+    try {
+      const models = await fetchAvailableGeminiModels(key);
+      if (models.length === 0) {
+        showToast('사용 가능한 Gemini 모델을 찾지 못했습니다.');
+        return;
+      }
+      const sel = $('setting-gemini-model');
+      const prev = sel.value;
+      sel.innerHTML = models
+        .map((m) => `<option value="${m.id}">${m.id} (${m.displayName})</option>`)
+        .join('');
+      if (models.some((m) => m.id === prev)) sel.value = prev;
+      state.settings = saveSettings({ geminiKey: key, geminiModel: sel.value });
+      showToast(`최신 Gemini 모델 ${models.length}개를 불러왔습니다!`);
+    } catch (err) {
+      showToast(err.message, 4000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔄 최신 모델 불러오기';
+    }
+  });
 
   $('btn-save-settings').addEventListener('click', () => {
     state.settings = saveSettings({
