@@ -41,7 +41,7 @@ export async function fetchAvailableGeminiModels(apiKey) {
   return models;
 }
 
-export async function requestAiCoaching({ apiKey, model = 'gemini-3-flash-preview', swing, baselineSwing = null }) {
+export async function requestAiCoaching({ apiKey, model = 'gemini-4-argon', swing, baselineSwing = null }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('설정 탭에서 개인 Gemini API 키를 먼저 입력해 주세요.');
   }
