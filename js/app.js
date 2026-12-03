@@ -17,7 +17,7 @@ import {
   deleteSwing,
   exportAllSwingsJson,
   importSwingsJson
-} from './storage.js?v=101';
+} from './storage.js?v=102';
 import {
   isDriveConnected,
   requestDriveAuth,
@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=101';
+} from './gemini.js?v=102';
 
 // --- App State ---
 const state = {
@@ -547,8 +547,15 @@ async function handleRunAiCoaching() {
   const swing = state.currentSwing;
   if (!swing) return;
 
-  const { geminiKey, geminiModel } = state.settings;
-  if (!geminiKey) {
+  const { aiMode, proxyUrl, accessCode, geminiKey, geminiModel } = state.settings;
+  const effectiveMode = aiMode === 'proxy' && proxyUrl ? 'proxy' : geminiKey ? 'personal' : aiMode;
+
+  if (effectiveMode === 'proxy' && (!proxyUrl || !accessCode)) {
+    showToast('설정 탭에서 중계 서버 주소와 초대 비밀번호를 먼저 입력해 주세요.', 3200);
+    switchTab('settings');
+    return;
+  }
+  if (effectiveMode === 'personal' && !geminiKey) {
     showToast('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.', 3200);
     switchTab('settings');
     return;
@@ -569,6 +576,9 @@ async function handleRunAiCoaching() {
 
   try {
     const text = await requestAiCoaching({
+      aiMode: effectiveMode,
+      proxyUrl,
+      accessCode,
       apiKey: geminiKey,
       model: geminiModel || 'gemini-4-hydrogen',
       swing,
@@ -789,12 +799,28 @@ async function uploadCurrentToDrive(silent = false) {
 }
 
 // --- Initialization ---
+function updateAiModeUI(mode) {
+  const isProxy = mode === 'proxy';
+  $('ai-mode-proxy-fields').classList.toggle('hidden', !isProxy);
+  $('ai-mode-personal-fields').classList.toggle('hidden', isProxy);
+  $('btn-fetch-models').classList.toggle('hidden', isProxy);
+}
+
 function initSettingsUI() {
   $('setting-gdrive-client-id').value = state.settings.gdriveClientId || '';
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
+
+  // Preserve existing personal-key users smoothly if they haven't set a proxy URL yet
+  const initialMode =
+    state.settings.proxyUrl ? 'proxy' : state.settings.geminiKey ? 'personal' : state.settings.aiMode || 'proxy';
+  $('setting-ai-mode').value = initialMode;
+  $('setting-proxy-url').value = state.settings.proxyUrl || '';
+  $('setting-access-code').value = state.settings.accessCode || '';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
+  updateAiModeUI(initialMode);
+
   const modelSel = $('setting-gemini-model');
-  const savedModel = state.settings.geminiModel || 'gemini-4-neon';
+  const savedModel = state.settings.geminiModel || 'gemini-4-hydrogen';
   if (![...modelSel.options].some((o) => o.value === savedModel)) {
     const opt = document.createElement('option');
     opt.value = savedModel;
@@ -968,6 +994,21 @@ function bindEvents() {
   $('btn-gdrive-connect').addEventListener('click', handleDriveConnect);
   $('btn-gdrive-sync').addEventListener('click', handleDriveSyncAll);
 
+  // AI Mode toggle & auto-save
+  $('setting-ai-mode').addEventListener('change', () => {
+    const mode = $('setting-ai-mode').value;
+    updateAiModeUI(mode);
+    state.settings = saveSettings({ aiMode: mode });
+  });
+
+  $('setting-proxy-url').addEventListener('input', () => {
+    state.settings = saveSettings({ proxyUrl: $('setting-proxy-url').value.trim() });
+  });
+
+  $('setting-access-code').addEventListener('input', () => {
+    state.settings = saveSettings({ accessCode: $('setting-access-code').value.trim() });
+  });
+
   // Auto-save Gemini key & model immediately on edit/change (prevents stale settings)
   $('setting-gemini-key').addEventListener('input', () => {
     const cleaned = cleanApiKey($('setting-gemini-key').value);
@@ -987,19 +1028,28 @@ function bindEvents() {
   });
 
   $('btn-test-gemini').addEventListener('click', async () => {
+    const aiMode = $('setting-ai-mode').value;
+    const proxyUrl = $('setting-proxy-url').value.trim();
+    const accessCode = $('setting-access-code').value.trim();
     const cleaned = cleanApiKey($('setting-gemini-key').value);
     $('setting-gemini-key').value = cleaned;
     const model = $('setting-gemini-model').value || 'gemini-4-hydrogen';
-    state.settings = saveSettings({ geminiKey: cleaned, geminiModel: model });
+    state.settings = saveSettings({ aiMode, proxyUrl, accessCode, geminiKey: cleaned, geminiModel: model });
 
     const logEl = $('gemini-test-log');
     logEl.classList.remove('hidden');
-    logEl.textContent = `⏳ 무료 사용 가능한 최신 모델 자동 확인 중...`;
+    logEl.textContent = aiMode === 'proxy' ? '⏳ 중계 서버 및 초대 비밀번호 확인 중...' : '⏳ 무료 사용 가능한 최신 모델 자동 확인 중...';
     $('btn-test-gemini').disabled = true;
 
     try {
-      const res = await testGeminiConnection({ apiKey: cleaned, model, autoFindFree: true });
-      // Auto-select and save whichever working model succeeded
+      const res = await testGeminiConnection({
+        aiMode,
+        proxyUrl,
+        accessCode,
+        apiKey: cleaned,
+        model,
+        autoFindFree: true
+      });
       const sel = $('setting-gemini-model');
       if (![...sel.options].some((o) => o.value === res.modelUsed)) {
         const opt = document.createElement('option');
@@ -1008,10 +1058,10 @@ function bindEvents() {
         sel.prepend(opt);
       }
       sel.value = res.modelUsed;
-      state.settings = saveSettings({ geminiKey: cleaned, geminiModel: res.modelUsed });
+      state.settings = saveSettings({ aiMode, proxyUrl, accessCode, geminiKey: cleaned, geminiModel: res.modelUsed });
 
-      logEl.textContent = `✅ 무료 모델 연결 성공!\n• 경로: ${res.endpointUsed}\n• 자동 선택된 모델: ${res.modelUsed}\n• 응답: ${res.text}\n이제 분석 탭에서 바로 AI 코칭을 받으실 수 있습니다.`;
-      showToast(`✅ 연결 성공! (${res.modelUsed} 자동 저장)`);
+      logEl.textContent = `✅ 연결 성공!\n• 경로: ${res.endpointUsed}\n• 모델: ${res.modelUsed}\n• 응답: ${res.text}\n이제 분석 탭에서 바로 AI 코칭을 받으실 수 있습니다.`;
+      showToast(`✅ 연결 성공! (${res.modelUsed})`);
     } catch (err) {
       logEl.textContent = `❌ 연결 실패 상세 진단:\n${err.message}`;
       showToast('연결 실패 — 아래 상세 진단을 확인해 주세요.', 3500);
@@ -1054,6 +1104,9 @@ function bindEvents() {
     state.settings = saveSettings({
       gdriveClientId: $('setting-gdrive-client-id').value.trim(),
       gdriveFolder: $('setting-gdrive-folder').value.trim() || 'SwingLab_NASMO',
+      aiMode: $('setting-ai-mode').value,
+      proxyUrl: $('setting-proxy-url').value.trim(),
+      accessCode: $('setting-access-code').value.trim(),
       geminiKey: cleanedKey,
       geminiModel: $('setting-gemini-model').value || 'gemini-4-hydrogen',
       poseModel: 'heavy',
