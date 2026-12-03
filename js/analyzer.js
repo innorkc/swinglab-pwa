@@ -4,15 +4,28 @@
  */
 
 const MEDIAPIPE_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18';
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const MODEL_URLS = {
+  full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
+  heavy: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task'
+};
 
 let poseLandmarker = null;
+let loadedModelType = null;
 let loadPromise = null;
 
-export async function initPoseLandmarker(onProgress) {
-  if (poseLandmarker) return poseLandmarker;
-  if (loadPromise) return loadPromise;
+export async function initPoseLandmarker(onProgress, modelType = 'full') {
+  const targetType = MODEL_URLS[modelType] ? modelType : 'full';
+  if (poseLandmarker && loadedModelType === targetType) return poseLandmarker;
+  if (loadPromise && loadedModelType === targetType) return loadPromise;
+
+  if (poseLandmarker && loadedModelType !== targetType) {
+    try { poseLandmarker.close(); } catch {}
+    poseLandmarker = null;
+  }
+
+  loadedModelType = targetType;
+  const modelUrl = MODEL_URLS[targetType];
+  const modelLabel = targetType === 'heavy' ? 'Heavy 최고정밀' : 'Full 고정밀';
 
   loadPromise = (async () => {
     onProgress?.('MediaPipe 비전 엔진 로드 중...', 5);
@@ -22,26 +35,26 @@ export async function initPoseLandmarker(onProgress) {
     onProgress?.('WASM 런타임 준비 중...', 12);
     const filesetResolver = await FilesetResolver.forVisionTasks(`${MEDIAPIPE_CDN}/wasm`);
 
-    onProgress?.('포즈 모델(Full 고정밀) 초기화 중...', 18);
+    onProgress?.(`포즈 모델(${modelLabel}) 초기화 중...`, 18);
     // Try GPU first, gracefully fall back to CPU for older iOS Safari WebGL contexts
+    // Slightly lower confidence floor (0.3) helps retain detections on blurry/low-res NASMO clips
+    const commonOpts = {
+      runningMode: 'IMAGE',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.3,
+      minPosePresenceConfidence: 0.3,
+      minTrackingConfidence: 0.3
+    };
     try {
       poseLandmarker = await PoseLandmarker.createFromOptions(filesetResolver, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
-        runningMode: 'IMAGE',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.4,
-        minPosePresenceConfidence: 0.4,
-        minTrackingConfidence: 0.4
+        baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
+        ...commonOpts
       });
     } catch (gpuErr) {
       console.warn('GPU delegate failed, falling back to CPU:', gpuErr);
       poseLandmarker = await PoseLandmarker.createFromOptions(filesetResolver, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
-        runningMode: 'IMAGE',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.4,
-        minPosePresenceConfidence: 0.4,
-        minTrackingConfidence: 0.4
+        baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
+        ...commonOpts
       });
     }
     return poseLandmarker;
@@ -51,6 +64,7 @@ export async function initPoseLandmarker(onProgress) {
     return await loadPromise;
   } catch (err) {
     loadPromise = null;
+    loadedModelType = null;
     throw err;
   }
 }
@@ -106,9 +120,10 @@ async function seekVideo(video, timeSec) {
 export async function analyzeVideoFile(videoBlob, options = {}) {
   const fps = Number(options.fps) || 20;
   const maxFrames = options.maxFrames || 140;
+  const modelType = options.poseModel || 'full';
   const onProgress = options.onProgress;
 
-  const landmarker = await initPoseLandmarker(onProgress);
+  const landmarker = await initPoseLandmarker(onProgress, modelType);
 
   const video = document.createElement('video');
   video.muted = true;
@@ -136,13 +151,16 @@ export async function analyzeVideoFile(videoBlob, options = {}) {
   const width = video.videoWidth || 480;
   const height = video.videoHeight || 640;
 
-  // Resize offscreen inference canvas for speed & memory safety on iPhone
-  const targetW = Math.min(480, width);
+  // Normalize offscreen inference canvas to 512px width (upscales tiny low-res NASMO clips,
+  // downscales 4K clips) and apply gentle contrast/brightness lift for dim screen-golf rooms.
+  const targetW = 512;
   const targetH = Math.round((height / width) * targetW);
   const workCanvas = document.createElement('canvas');
   workCanvas.width = targetW;
   workCanvas.height = targetH;
   const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const totalDesired = Math.min(maxFrames, Math.max(12, Math.floor(duration * fps)));
   const dt = duration / totalDesired;
@@ -151,7 +169,13 @@ export async function analyzeVideoFile(videoBlob, options = {}) {
   for (let i = 0; i < totalDesired; i++) {
     const t = i * dt;
     await seekVideo(video, t);
+    if ('filter' in ctx) {
+      ctx.filter = 'contrast(1.18) brightness(1.08)';
+    }
     ctx.drawImage(video, 0, 0, targetW, targetH);
+    if ('filter' in ctx) {
+      ctx.filter = 'none';
+    }
 
     const res = landmarker.detect(workCanvas);
     const rawLm = res?.landmarks?.[0] || null;
