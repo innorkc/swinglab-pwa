@@ -2,10 +2,10 @@
  * SwingLab main application controller.
  */
 
-import { analyzeVideoFile } from './analyzer.js?v=23';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=23';
-import { drawSwingOverlay } from './overlay.js?v=23';
-import { SwingComparator } from './compare.js?v=16';
+import { analyzeVideoFile } from './analyzer.js?v=101';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=101';
+import { drawSwingOverlay } from './overlay.js?v=101';
+import { SwingComparator } from './compare.js?v=101';
 import {
   loadSettings,
   saveSettings,
@@ -17,20 +17,20 @@ import {
   deleteSwing,
   exportAllSwingsJson,
   importSwingsJson
-} from './storage.js';
+} from './storage.js?v=101';
 import {
   isDriveConnected,
   requestDriveAuth,
   uploadSwingToDrive,
   syncAllWithDrive,
   downloadVideoFromDrive
-} from './gdrive.js';
+} from './gdrive.js?v=101';
 import {
   requestAiCoaching,
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=16';
+} from './gemini.js?v=101';
 
 // --- App State ---
 const state = {
@@ -53,9 +53,26 @@ const state = {
   }
 };
 
-// --- DOM Helpers ---
+// --- DOM & Security Helpers ---
 const $ = (id) => document.getElementById(id);
 let comparator = null;
+let isStageRendering = false;
+let pendingStageRender = false;
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeDataImage(src) {
+  return typeof src === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)
+    ? src
+    : '';
+}
 
 function showToast(msg, durationMs = 2600) {
   const el = $('toast');
@@ -365,14 +382,14 @@ function renderKeyframes(swing) {
   ];
   grid.innerHTML = items
     .map(([key, title]) => {
-      const src = swing.keyframes?.[key] || '';
-      const idx = swing.phases?.[key] ?? 0;
-      const t = swing.frames?.[idx]?.time ?? 0;
+      const src = safeDataImage(swing.keyframes?.[key]);
+      const idx = Number(swing.phases?.[key]) || 0;
+      const t = Number(swing.frames?.[idx]?.time) || 0;
       return `
         <div class="kf-item" data-idx="${idx}">
-          ${src ? `<img src="${src}" alt="${title}" />` : ''}
+          ${src ? `<img src="${src}" alt="${escapeHtml(title)}" />` : ''}
           <div class="kf-caption">
-            <span>${title}</span>
+            <span>${escapeHtml(title)}</span>
             <span>${t.toFixed(2)}s</span>
           </div>
         </div>`;
@@ -392,15 +409,17 @@ function renderKeyframes(swing) {
 
 function renderMetrics(swing) {
   const grid = $('metrics-grid');
+  const validStatus = new Set(['good', 'warn', 'bad']);
   grid.innerHTML = (swing.evaluations || [])
-    .map(
-      (ev) => `
+    .map((ev) => {
+      const st = validStatus.has(ev.status) ? ev.status : 'warn';
+      return `
       <div class="metric-card">
-        <div class="metric-label">${ev.label}</div>
-        <div class="metric-val status-${ev.status}">${ev.value}</div>
-        <div class="metric-note">${ev.note}</div>
-      </div>`
-    )
+        <div class="metric-label">${escapeHtml(ev.label)}</div>
+        <div class="metric-val status-${st}">${escapeHtml(ev.value)}</div>
+        <div class="metric-note">${escapeHtml(ev.note)}</div>
+      </div>`;
+    })
     .join('');
 }
 
@@ -426,76 +445,99 @@ function formatMarkdownSimple(text) {
 }
 
 async function renderCurrentStageFrame() {
-  const swing = state.currentSwing;
-  if (!swing) return;
-
-  const idx = Math.max(0, Math.min(swing.frames.length - 1, state.currentFrameIdx));
-  const frame = swing.frames[idx];
-  const canvas = $('analysis-canvas');
-  const video = $('analysis-video');
-
-  const w = Math.min(540, swing.width || 480);
-  const h = Math.round(((swing.height || 640) / (swing.width || 480)) * w);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+  if (isStageRendering) {
+    pendingStageRender = true;
+    return;
   }
+  isStageRendering = true;
 
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#05080b';
-  ctx.fillRect(0, 0, w, h);
+  try {
+    do {
+      pendingStageRender = false;
+      const swing = state.currentSwing;
+      if (!swing) break;
 
-  if (state.hasCurrentVideo && video.duration) {
-    const targetT = Math.max(0, Math.min(frame.time, video.duration - 0.02));
-    if (Math.abs(video.currentTime - targetT) > 0.008) {
-      await new Promise((resolve) => {
-        const done = () => resolve();
-        video.addEventListener('seeked', done, { once: true });
-        setTimeout(done, 400);
-        video.currentTime = targetT;
+      const idx = Math.max(0, Math.min(swing.frames.length - 1, state.currentFrameIdx));
+      const frame = swing.frames[idx];
+      const canvas = $('analysis-canvas');
+      const video = $('analysis-video');
+
+      const w = Math.min(540, swing.width || 480);
+      const h = Math.round(((swing.height || 640) / (swing.width || 480)) * w);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#05080b';
+      ctx.fillRect(0, 0, w, h);
+
+      if (state.hasCurrentVideo && video.duration) {
+        const targetT = Math.max(0, Math.min(frame.time, video.duration - 0.02));
+        if (Math.abs(video.currentTime - targetT) > 0.008) {
+          await new Promise((resolve) => {
+            const done = () => resolve();
+            video.addEventListener('seeked', done, { once: true });
+            setTimeout(done, 400);
+            video.currentTime = targetT;
+          });
+        }
+        ctx.drawImage(video, 0, 0, w, h);
+      }
+
+      drawSwingOverlay(ctx, w, h, swing.frames, idx, swing.phases, {
+        ...state.overlays,
+        viewType: swing.viewType || swing.metrics?.viewType || 'face-on'
       });
-    }
-    ctx.drawImage(video, 0, 0, w, h);
+
+      $('frame-counter').textContent = `프레임 ${idx + 1} / ${swing.frames.length}`;
+      $('time-counter').textContent = `${(frame.time ?? 0).toFixed(2)}s`;
+      $('current-phase-pill').textContent = getPhaseLabel(idx, swing.phases);
+
+      document.querySelectorAll('#phase-jump-row .phase-btn').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.idx) === idx);
+      });
+    } while (pendingStageRender);
+  } finally {
+    isStageRendering = false;
   }
-
-  drawSwingOverlay(ctx, w, h, swing.frames, idx, swing.phases, {
-    ...state.overlays,
-    viewType: swing.viewType || swing.metrics?.viewType || 'face-on'
-  });
-
-  $('frame-counter').textContent = `프레임 ${idx + 1} / ${swing.frames.length}`;
-  $('time-counter').textContent = `${(frame.time ?? 0).toFixed(2)}s`;
-  $('current-phase-pill').textContent = getPhaseLabel(idx, swing.phases);
-
-  // Highlight active phase jump pill
-  document.querySelectorAll('#phase-jump-row .phase-btn').forEach((b) => {
-    b.classList.toggle('active', Number(b.dataset.idx) === idx);
-  });
 }
 
 function startPlayback() {
   if (state.playing || !state.currentSwing) return;
   state.playing = true;
   $('btn-play-pause').textContent = '⏸';
-  const fps = state.currentSwing.fps || 20;
-  const intervalMs = Math.max(30, Math.round(1000 / (fps * state.playSpeed)));
 
-  state.playTimer = setInterval(async () => {
-    if (!state.currentSwing) return;
+  const step = async () => {
+    if (!state.playing || !state.currentSwing) return;
+    const frames = state.currentSwing.frames;
+    const prevTime = frames[state.currentFrameIdx]?.time ?? 0;
+
     state.currentFrameIdx++;
-    if (state.currentFrameIdx >= state.currentSwing.frames.length) {
+    if (state.currentFrameIdx >= frames.length) {
       state.currentFrameIdx = 0;
     }
+    const nextTime = frames[state.currentFrameIdx]?.time ?? 0;
+    const realDtMs = state.currentFrameIdx === 0 ? 120 : Math.max(16, (nextTime - prevTime) * 1000);
+    const delayMs = Math.max(20, Math.min(300, Math.round(realDtMs / state.playSpeed)));
+
     $('frame-slider').value = String(state.currentFrameIdx);
     await renderCurrentStageFrame();
-  }, intervalMs);
+
+    if (state.playing) {
+      state.playTimer = setTimeout(step, delayMs);
+    }
+  };
+
+  state.playTimer = setTimeout(step, 30);
 }
 
 function stopPlayback() {
   state.playing = false;
   $('btn-play-pause').textContent = '▶';
   if (state.playTimer) {
-    clearInterval(state.playTimer);
+    clearTimeout(state.playTimer);
     state.playTimer = null;
   }
 }
@@ -571,7 +613,7 @@ async function renderLibrary() {
 
   listEl.innerHTML = filtered
     .map((s) => {
-      const thumb = s.keyframes?.impact || s.keyframes?.address || '';
+      const thumb = safeDataImage(s.keyframes?.impact || s.keyframes?.address);
       const dateStr = new Date(s.createdAt).toLocaleDateString('ko-KR', {
         month: 'short',
         day: 'numeric'
@@ -587,21 +629,22 @@ async function renderLibrary() {
           ? '<span class="pill">후면</span>'
           : '<span class="pill">정면</span>';
       const cBadge = s.driveJsonId ? '<span class="pill cloud">☁️ Drive</span>' : '';
-      const distTxt = s.distance ? `${s.distance}m` : '';
-      const bsTxt = s.ballSpeed ? `${s.ballSpeed}m/s` : '';
-      const metaSub = [dateStr, distTxt, bsTxt, `템포 ${s.metrics?.tempoRatio ?? '-'}:1`]
+      const distTxt = s.distance ? `${escapeHtml(s.distance)}m` : '';
+      const bsTxt = s.ballSpeed ? `${escapeHtml(s.ballSpeed)}m/s` : '';
+      const metaSub = [dateStr, distTxt, bsTxt, `템포 ${escapeHtml(s.metrics?.tempoRatio ?? '-')}:1`]
         .filter(Boolean)
         .join(' · ');
+      const safeId = escapeHtml(s.id);
 
       return `
-        <div class="lib-item" data-id="${s.id}">
+        <div class="lib-item" data-id="${safeId}">
           ${thumb ? `<img class="lib-thumb" src="${thumb}" alt="impact" />` : `<div class="lib-thumb"></div>`}
           <div class="lib-info">
-            <div class="lib-title">${s.club} · ${s.ballFlight}</div>
+            <div class="lib-title">${escapeHtml(s.club)} · ${escapeHtml(s.ballFlight)}</div>
             <div class="lib-sub">${metaSub}</div>
             <div class="lib-badges">${vBadge}${qBadge}${cBadge}</div>
           </div>
-          <button class="lib-del" data-del="${s.id}" title="삭제">✕</button>
+          <button class="lib-del" data-del="${safeId}" title="삭제">✕</button>
         </div>`;
     })
     .join('');
@@ -651,7 +694,7 @@ async function refreshCompareSelectors() {
     .map((s) => {
       const star = s.quality === 'good' ? '⭐ ' : s.quality === 'miss' ? '⚠️ ' : '';
       const d = new Date(s.createdAt).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
-      return `<option value="${s.id}">${star}${s.club} · ${s.ballFlight} (${d})</option>`;
+      return `<option value="${escapeHtml(s.id)}">${star}${escapeHtml(s.club)} · ${escapeHtml(s.ballFlight)} (${escapeHtml(d)})</option>`;
     })
     .join('');
 
@@ -774,10 +817,15 @@ function bindEvents() {
     else switchTab('settings');
   });
 
-  // Video file input
+  // Video file input (with 150MB memory safety guard for mobile browsers)
   $('video-input').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 150 * 1024 * 1024) {
+      showToast('영상 용량이 너무 큽니다(150MB 초과). 스윙 구간(3~8초)만 잘라서 올려주세요.', 4200);
+      e.target.value = '';
+      return;
+    }
     state.selectedFile = file;
     $('file-label').textContent = `선택됨: ${file.name}`;
     $('dropzone').classList.add('has-file');
@@ -986,7 +1034,7 @@ function bindEvents() {
       }
       const sel = $('setting-gemini-model');
       sel.innerHTML = models
-        .map((m) => `<option value="${m.id}">${m.id} (${m.displayName})</option>`)
+        .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)} (${escapeHtml(m.displayName)})</option>`)
         .join('');
       const hasNeon = models.some((m) => m.id === 'gemini-4-neon');
       sel.value = hasNeon ? 'gemini-4-neon' : models[0].id;
