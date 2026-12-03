@@ -21,9 +21,12 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>SwingLab</h1>
-        <span class="badge-sub">정면·후면 자동 · v16</span>
+        <span class="badge-sub">정면·후면 자동 · v17</span>
       </div>
-      <div class="header-actions">
+      <div class="header-actions" style="display:flex;gap:6px;align-items:center;">
+        <button id="btn-install-pwa" class="chip-btn hidden" title="앱 설치" style="border-color:var(--accent);color:var(--accent);">
+          📲 앱 설치
+        </button>
         <button id="btn-drive-quick" class="chip-btn" title="구글 드라이브 동기화">
           <span class="sync-dot" id="drive-status-dot"></span>
           <span id="drive-status-text">Drive 미연결</span>
@@ -44,10 +47,10 @@
 
           <div id="upload-form-body">
             <label class="dropzone" for="video-input" id="dropzone">
-              <input type="file" id="video-input" accept="video/*,.mp4,.mov" hidden />
+              <input type="file" id="video-input" accept="video/*,.mp4,.mov,.webm,.3gp" hidden />
               <div class="dropzone-icon">🎬</div>
               <div class="dropzone-title" id="file-label">스윙 영상 선택 (정면 · 후면 모두 가능)</div>
-              <div class="dropzone-sub">나스모 또는 일반 정면/후면 영상 선택 (MP4 / MOV)</div>
+              <div class="dropzone-sub">갤러리/사진 앱에서 나스모 또는 일반 스윙 영상 선택</div>
             </label>
 
             <div class="form-grid">
@@ -362,10 +365,10 @@
             </select>
           </div>
           <div class="field full">
-            <label for="setting-fps">분석 샘플링 속도 (iPhone 권장: 18~20fps)</label>
+            <label for="setting-fps">분석 샘플링 속도 (모바일 권장: 20fps)</label>
             <select id="setting-fps">
               <option value="15">15 fps (빠른 분석 · 저사양)</option>
-              <option value="20" selected>20 fps (균형 · iPhone 권장)</option>
+              <option value="20" selected>20 fps (균형 · 모바일 권장)</option>
               <option value="25">25 fps (고정밀 · 약간 느림)</option>
             </select>
           </div>
@@ -376,16 +379,21 @@
           </div>
         </div>
 
-        <!-- iOS Install Hint -->
+        <!-- Mobile Install Guide (iOS & Android) -->
         <div class="card">
-          <h3>📱 아이폰 홈 화면에 앱으로 설치하기</h3>
+          <h3>📱 스마트폰 홈 화면에 앱으로 설치하기</h3>
+          <p class="hint" style="margin-bottom:6px;"><strong>Android (Chrome / 삼성 인터넷)</strong></p>
+          <ol class="guide-list" style="margin-bottom:10px;">
+            <li>Chrome에서 이 주소를 열고 상단 <strong>📲 앱 설치</strong> 버튼을 누릅니다.</li>
+            <li>버튼이 안 보이면 우측 상단 <strong>메뉴(⋮) → 앱 설치 / 홈 화면에 추가</strong>를 선택합니다.</li>
+          </ol>
+          <p class="hint" style="margin-bottom:6px;"><strong>iPhone (Safari)</strong></p>
           <ol class="guide-list">
-            <li>iPhone <strong>Safari</strong>에서 이 앱 주소(HTTPS)를 엽니다.</li>
-            <li>하단 <strong>공유 버튼(□↑)</strong>을 탭합니다.</li>
-            <li><strong>홈 화면에 추가</strong>를 선택하면 일반 앱처럼 실행됩니다.</li>
+            <li>iPhone <strong>Safari</strong>에서 이 주소를 엽니다.</li>
+            <li>하단 <strong>공유 버튼(□↑) → 홈 화면에 추가</strong>를 선택합니다.</li>
           </ol>
           <div class="btn-row" style="margin-top:12px;">
-            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v16)</button>
+            <button type="button" id="btn-force-update" class="secondary-btn">🔄 앱 최신 버전 강제 새로고침 (v17)</button>
           </div>
         </div>
       </section>
@@ -415,6 +423,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=16"></script>
+  <script type="module" src="./js/app.js?v=17"></script>
 </body>
 </html>
