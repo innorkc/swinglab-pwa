@@ -1,5 +1,6 @@
 /**
  * Local IndexedDB storage (swings metadata + video blobs) & settings in localStorage.
+ * Reuses a single IDB connection and validates imported records against XSS/malformed payloads.
  */
 
 const DB_NAME = 'swinglab_nasmo_db';
@@ -30,8 +31,11 @@ export function saveSettings(partial) {
   return next;
 }
 
+let dbPromise = null;
+
 function openDB() {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
@@ -43,9 +47,55 @@ function openDB() {
         db.createObjectStore('videos', { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => { dbPromise = null; };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
+  return dbPromise;
+}
+
+/**
+ * Sanitize an imported/synced swing record so untrusted JSON cannot inject dangerous fields.
+ */
+export function sanitizeSwingRecord(s) {
+  if (!s || typeof s !== 'object') return null;
+  const safeId = String(s.id || '').replace(/[^\w-]/g, '').slice(0, 64);
+  if (!safeId || !Array.isArray(s.frames) || !s.metrics || typeof s.metrics !== 'object') {
+    return null;
+  }
+
+  const cleanKeyframes = {};
+  if (s.keyframes && typeof s.keyframes === 'object') {
+    for (const k of ['address', 'top', 'impact', 'follow']) {
+      const v = s.keyframes[k];
+      if (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) {
+        cleanKeyframes[k] = v;
+      }
+    }
+  }
+
+  return {
+    ...s,
+    id: safeId,
+    club: String(s.club || '아이언').slice(0, 40),
+    ballFlight: String(s.ballFlight || '스트레이트').slice(0, 40),
+    quality: ['good', 'normal', 'miss'].includes(s.quality) ? s.quality : 'normal',
+    viewType: s.viewType === 'dtl' ? 'dtl' : 'face-on',
+    handedness: s.handedness === 'left' ? 'left' : 'right',
+    memo: String(s.memo || '').slice(0, 300),
+    keyframes: cleanKeyframes,
+    aiCoaching: typeof s.aiCoaching === 'string' ? s.aiCoaching.slice(0, 20000) : null
+  };
 }
 
 export async function saveSwingRecord(record, videoBlob = null) {
@@ -138,12 +188,13 @@ export async function exportAllSwingsJson() {
 
 export async function importSwingsJson(jsonText) {
   const parsed = JSON.parse(jsonText);
-  const swings = Array.isArray(parsed) ? parsed : parsed.swings;
+  const swings = Array.isArray(parsed) ? parsed : parsed?.swings;
   if (!Array.isArray(swings)) throw new Error('올바른 SwingLab 백업 파일이 아닙니다.');
   let count = 0;
-  for (const s of swings) {
-    if (s && s.id) {
-      await saveSwingRecord(s);
+  for (const raw of swings) {
+    const clean = sanitizeSwingRecord(raw);
+    if (clean) {
+      await saveSwingRecord(clean);
       count++;
     }
   }
