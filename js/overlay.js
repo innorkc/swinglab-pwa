@@ -3,7 +3,7 @@
  * Skeleton, Head Box (address reference), Spine Axis, Hip Guide Line, Hand Path Trajectory.
  */
 
-import { LM, buildCleanHandPath } from './metrics.js?v=23';
+import { LM, buildCleanHandPath } from './metrics.js?v=101';
 
 const BONES = [
   [LM.L_SHOULDER, LM.R_SHOULDER],
