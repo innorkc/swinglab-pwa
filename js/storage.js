@@ -10,6 +10,9 @@ const SETTINGS_KEY = 'swinglab_settings_v1';
 const DEFAULT_SETTINGS = {
   gdriveClientId: '',
   gdriveFolder: 'SwingLab_NASMO',
+  aiMode: 'proxy', // 'proxy' (invite code) or 'personal' (BYOK)
+  proxyUrl: '',
+  accessCode: '',
   geminiKey: '',
   geminiModel: 'gemini-4-hydrogen',
   poseModel: 'heavy',
