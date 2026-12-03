@@ -23,28 +23,20 @@ function normalizeModelId(model) {
 
 function buildCandidateEndpoints(apiKey, modelId) {
   const m = encodeURIComponent(normalizeModelId(modelId));
-  if (isVertexExpressKey(apiKey)) {
-    return [
-      {
-        label: 'Vertex Express (v1beta1)',
-        url: `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${m}:generateContent`
-      },
-      {
-        label: 'Vertex Express (v1)',
-        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent`
-      }
-    ];
-  }
-  return [
+  // Both modern Google AI Studio Auth Keys (AQ.) and legacy keys (AIza...)
+  // use generativelanguage.googleapis.com first (supports free tier!).
+  // Only fall back to Vertex AI Express if AI Studio returns 404.
+  const list = [
     {
-      label: 'AI Studio (v1beta)',
+      label: 'Google AI Studio (v1beta)',
       url: `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`
     },
     {
-      label: 'AI Studio (v1alpha)',
+      label: 'Google AI Studio (v1alpha)',
       url: `https://generativelanguage.googleapis.com/v1alpha/models/${m}:generateContent`
     }
   ];
+  return list;
 }
 
 function explainGoogleError(status, errJson, rawText, keyTypeLabel, modelId) {
@@ -136,19 +128,13 @@ async function callGenerateContent({ apiKey, model, contents, maxOutputTokens = 
 
 /**
  * Quick connection test for Settings tab.
- * If the selected model is blocked by free-tier limits (403/404/429) on an AIza... key,
- * automatically probes free-tier candidate models and returns the first working one!
+ * Works with modern Google AI Studio Auth Keys (AQ.) and legacy keys (AIza...).
+ * Automatically probes free-tier candidate models and returns the first working one.
  */
-export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon', autoFindFree = true }) {
+export async function testGeminiConnection({ apiKey, model = 'gemini-4-hydrogen', autoFindFree = true }) {
   const key = cleanApiKey(apiKey);
   if (!key) {
     throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
-  }
-
-  if (isVertexExpressKey(key)) {
-    throw new Error(
-      '현재 입력된 키는 "AQ."로 시작하는 Vertex AI(유료 결제 필수) 키입니다.\n무료로 사용하시려면 https://aistudio.google.com/app/apikey 에서 "AIza..."로 시작하는 일반 Gemini API 키를 발급해 붙여넣어 주세요.'
-    );
   }
 
   const preferred = normalizeModelId(model);
@@ -158,7 +144,8 @@ export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon', au
     'gemini-3.8-flash',
     'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
-    'gemini-3-flash-preview'
+    'gemini-4-argon',
+    'gemini-4-neon'
   ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
 
   const targets = autoFindFree ? freeCandidates : [preferred];
@@ -176,7 +163,6 @@ export async function testGeminiConnection({ apiKey, model = 'gemini-4-neon', au
       return result;
     } catch (err) {
       lastErr = err;
-      // Stop immediately on invalid API key (400)
       if (/\[400 유효하지 않은 키\]/.test(err.message)) {
         throw err;
       }
@@ -193,16 +179,6 @@ export async function fetchAvailableGeminiModels(apiKey) {
   const key = cleanApiKey(apiKey);
   if (!key) {
     throw new Error('먼저 Gemini API Key를 입력해 주세요.');
-  }
-
-  if (isVertexExpressKey(key)) {
-    return [
-      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon (기본)' },
-      { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon' },
-      { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon' },
-      { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen' },
-      { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash' }
-    ];
   }
 
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
