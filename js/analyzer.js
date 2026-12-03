@@ -5,7 +5,7 @@
 
 const MEDIAPIPE_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18';
 const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
 let poseLandmarker = null;
 let loadPromise = null;
@@ -22,7 +22,7 @@ export async function initPoseLandmarker(onProgress) {
     onProgress?.('WASM 런타임 준비 중...', 12);
     const filesetResolver = await FilesetResolver.forVisionTasks(`${MEDIAPIPE_CDN}/wasm`);
 
-    onProgress?.('포즈 모델(Lite) 초기화 중...', 18);
+    onProgress?.('포즈 모델(Full 고정밀) 초기화 중...', 18);
     // Try GPU first, gracefully fall back to CPU for older iOS Safari WebGL contexts
     try {
       poseLandmarker = await PoseLandmarker.createFromOptions(filesetResolver, {
