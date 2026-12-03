@@ -129,16 +129,31 @@ function normalizeFrames(frames) {
     if (f.landmarks && f.landmarks.length >= 29) {
       return { ...f, landmarks: f.landmarks.map((p) => ({ ...p })) };
     }
-    let nearest = validIndices[0];
-    let bestD = Math.abs(i - nearest);
+    // Linearly interpolate between nearest previous & next valid frames to avoid frozen skeleton
+    let prevIdx = -1;
+    let nextIdx = -1;
     for (const vi of validIndices) {
-      const d = Math.abs(i - vi);
-      if (d < bestD) {
-        bestD = d;
-        nearest = vi;
+      if (vi < i) prevIdx = vi;
+      else if (vi > i && nextIdx === -1) {
+        nextIdx = vi;
+        break;
       }
     }
-    return { ...f, landmarks: frames[nearest].landmarks.map((p) => ({ ...p, v: Math.min(p.v ?? 0.5, 0.3) })) };
+    if (prevIdx >= 0 && nextIdx >= 0) {
+      const t = (i - prevIdx) / (nextIdx - prevIdx);
+      const a = frames[prevIdx].landmarks;
+      const b = frames[nextIdx].landmarks;
+      return {
+        ...f,
+        landmarks: a.map((pa, k) => ({
+          x: Math.round((pa.x * (1 - t) + b[k].x * t) * 10000) / 10000,
+          y: Math.round((pa.y * (1 - t) + b[k].y * t) * 10000) / 10000,
+          v: 0.35
+        }))
+      };
+    }
+    const fallbackIdx = prevIdx >= 0 ? prevIdx : nextIdx;
+    return { ...f, landmarks: frames[fallbackIdx].landmarks.map((p) => ({ ...p, v: Math.min(p.v ?? 0.5, 0.3) })) };
   });
 
   const keyJoints = Object.values(LM);
