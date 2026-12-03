@@ -309,30 +309,36 @@
         <!-- Gemini API Card -->
         <div class="card">
           <div class="card-head">
-            <h2>🤖 Gemini AI 코칭 설정</h2>
+            <h2>🤖 Gemini 4 AI 코칭 설정</h2>
           </div>
           <p class="hint">
-            Google AI Studio에서 발급받은 개인 Gemini API 키를 입력하세요. 키는 내 기기(localStorage)에만 저장됩니다.
+            Google AI Studio(<code>AIza...</code>) 또는 Vertex Express(<code>AQ....</code>) 키를 입력하세요. 입력 즉시 기기에 자동 저장됩니다.
           </p>
           <div class="field full">
-            <label for="setting-gemini-key">Gemini API Key (AIza... 또는 Vertex Express AQ....)</label>
-            <input type="password" id="setting-gemini-key" placeholder="AIza... 또는 AQ...." />
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <label for="setting-gemini-key">Gemini API Key</label>
+              <button type="button" id="btn-toggle-key-vis" class="text-btn">👁️ 키 보기</button>
+            </div>
+            <input type="password" id="setting-gemini-key" placeholder="AIza... 또는 AQ...." autocomplete="off" autocapitalize="off" spellcheck="false" />
           </div>
           <div class="field full">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <label for="setting-gemini-model">모델명</label>
+              <label for="setting-gemini-model">모델명 (기본: Gemini 4 Neon)</label>
               <button type="button" id="btn-fetch-models" class="text-btn">🔄 최신 모델 불러오기</button>
             </div>
             <select id="setting-gemini-model">
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (추천 · 최신 Gemini 4 / 무료 지원)</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash (최신 Flash · 빠름)</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (초경량 · 무료 안정)</option>
+              <option value="gemini-4-neon" selected>gemini-4-neon (기본 · Gemini 4 Neon)</option>
               <option value="gemini-4-argon">gemini-4-argon (Gemini 4 Argon)</option>
-              <option value="gemini-4-neon">gemini-4-neon (Gemini 4 Neon · 고성능)</option>
-              <option value="gemini-4-carbon">gemini-4-carbon (Gemini 4 Carbon · 최고정밀)</option>
+              <option value="gemini-4-carbon">gemini-4-carbon (Gemini 4 Carbon)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Hydrogen)</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (Flash 3.8)</option>
             </select>
           </div>
-          <button id="btn-save-settings" class="primary-btn">설정 저장</button>
+          <div class="btn-row">
+            <button type="button" id="btn-test-gemini" class="secondary-btn">🧪 키 &amp; 모델 연결 테스트</button>
+            <button type="button" id="btn-save-settings" class="primary-btn" style="flex:1;">설정 저장</button>
+          </div>
+          <div id="gemini-test-log" class="log-box hidden"></div>
         </div>
 
         <!-- Analysis & Backup Card -->
