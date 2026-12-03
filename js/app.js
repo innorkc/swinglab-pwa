@@ -501,7 +501,7 @@ async function handleRunAiCoaching() {
   try {
     const text = await requestAiCoaching({
       apiKey: geminiKey,
-      model: geminiModel || 'gemini-2.5-flash',
+      model: geminiModel || 'gemini-4-argon',
       swing,
       baselineSwing: baseline || null
     });
@@ -717,7 +717,7 @@ function initSettingsUI() {
   $('setting-gdrive-folder').value = state.settings.gdriveFolder || 'SwingLab_NASMO';
   $('setting-gemini-key').value = state.settings.geminiKey || '';
   const modelSel = $('setting-gemini-model');
-  const savedModel = state.settings.geminiModel || 'gemini-3-flash-preview';
+  const savedModel = state.settings.geminiModel || 'gemini-4-argon';
   if (![...modelSel.options].some((o) => o.value === savedModel)) {
     const opt = document.createElement('option');
     opt.value = savedModel;
