@@ -2,7 +2,7 @@
  * Side-by-side synchronized swing comparator aligned at each shot's Impact frame.
  */
 
-import { drawSwingOverlay } from './overlay.js?v=101';
+import { drawSwingOverlay } from './overlay.js?v=114';
 import { getVideoBlob } from './storage.js?v=101';
 
 export class SwingComparator {
