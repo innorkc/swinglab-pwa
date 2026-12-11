@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=114';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=115';
 import { drawSwingOverlay } from './overlay.js?v=114';
 import { SwingComparator } from './compare.js?v=114';
 import {
@@ -32,7 +32,7 @@ import {
   cleanApiKey
 } from './gemini.js?v=102';
 
-const METRICS_VERSION = '1.1.4';
+const METRICS_VERSION = '1.1.5';
 
 // --- App State ---
 const state = {
@@ -1234,7 +1234,6 @@ async function autoUpgradeSavedSwings() {
             address: s.phases.address,
             top: s.phases.top,
             impact: s.phases.impact,
-            follow: s.phases.follow,
             finish: s.phases.finish
           }
         : null;
