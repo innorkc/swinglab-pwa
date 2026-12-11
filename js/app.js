@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=127';
+} from './gemini.js?v=128';
 import { DIAGRAMS } from './diagrams.js?v=127';
 
 const METRICS_VERSION = '1.1.8';
