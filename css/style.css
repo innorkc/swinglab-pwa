@@ -674,6 +674,14 @@ html, body {
   color: var(--accent);
 }
 
+.ai-compare-sub {
+  padding: 0 7px 7px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: center;
+}
+
 /* Library */
 .filter-row {
   display: grid;
