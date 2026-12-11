@@ -310,16 +310,30 @@ export function computeSwingMetrics(
   handedness = 'right',
   requestedView = 'auto',
   overridePhases = null,
-  club = '미들아이언(7-8I)'
+  club = '미들아이언(7-8I)',
+  aspect = 1
 ) {
   const frames = normalizeFrames(rawFrames);
-  const n = frames.length;
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.2 && aspect < 5 ? aspect : 1;
 
-  const cleanHands = buildCleanHandPath(frames);
+  // Convert normalized [0..1] coords into true square-pixel metric space (x, y * aspect)
+  // so angles (°) and vertical/horizontal distances (%) are 100% invariant across 9:16, 16:9, 4:3, 1:1 videos.
+  // Original `frames` remain untouched for canvas overlay rendering.
+  const metricFrames = frames.map((f) => ({
+    ...f,
+    landmarks: f.landmarks.map((p) => ({
+      x: p.x,
+      y: p.y * safeAspect,
+      v: p.v
+    }))
+  }));
+
+  const n = metricFrames.length;
+  const cleanHands = buildCleanHandPath(metricFrames);
   const handX = cleanHands.map((p) => p.x);
   const handY = cleanHands.map((p) => p.y);
 
-  const handSpeed = frames.map((_, i) =>
+  const handSpeed = metricFrames.map((_, i) =>
     i === 0 ? 0 : Math.hypot(handX[i] - handX[i - 1], handY[i] - handY[i - 1])
   );
 
@@ -338,14 +352,17 @@ export function computeSwingMetrics(
     }
   }
 
-  const detected = detectCameraView(frames, addressIdx);
+  const detected = detectCameraView(metricFrames, addressIdx);
   const viewType = requestedView === 'face-on' || requestedView === 'dtl' ? requestedView : detected.viewType;
   const clubGroup = getClubGroup(club);
 
-  if (viewType === 'dtl') {
-    return computeDtlMetrics(frames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl', overridePhases, clubGroup);
-  }
-  return computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on', overridePhases, clubGroup);
+  const result =
+    viewType === 'dtl'
+      ? computeDtlMetrics(metricFrames, addressIdx, handX, handY, handedness, detected.viewType === 'dtl', overridePhases, clubGroup)
+      : computeFaceOnInternal(metricFrames, addressIdx, handX, handY, handedness, detected.viewType === 'face-on', overridePhases, clubGroup);
+
+  // Return original [0..1] normalizedFrames for overlay rendering
+  return { ...result, normalizedFrames: frames };
 }
 
 // Keep backward-compatible alias
