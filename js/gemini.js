@@ -388,25 +388,40 @@ export async function requestAiCoaching({
 `
     : '\n(현재 저장된 같은 클럽·같은 각도의 베스트 샷 기준 데이터가 없어 단독 정밀 분석으로 진행합니다.)';
 
-  const metricsBlock = isDtl
+  const statusKo = { good: '정상', warn: '주의', bad: '교정필요' };
+  const evalSummaryBlock =
+    Array.isArray(swing.evaluations) && swing.evaluations.length > 0
+      ? swing.evaluations
+          .map((ev) => `- ${ev.label}: ${ev.value} [판정: ${statusKo[ev.status] || '참고'}] (${ev.note})`)
+          .join('\n')
+      : '';
+
+  const metricsBlock = evalSummaryBlock
+    ? `[${viewName} 개별 정량 지표 및 클럽(${swing.club}) 맞춤 판정]
+${evalSummaryBlock}
+(보조 수치: 어드레스→임팩트 척추각 ${
+        isDtl
+          ? `${m.spinePostureAddr}° → ${m.spinePostureImpact}°`
+          : `${m.spineTiltAddr}° → 탑 ${m.spineTiltTop}° → 임팩트 ${m.spineTiltImpact}°`
+      })`
+    : isDtl
     ? `[후면(Down-the-Line) 관절 정량 지표]
-- 배치기(얼리 익스텐션): ${m.earlyExtensionPct}% (+일수록 임팩트 시 골반이 공 쪽으로 튀어나옴)
-- 척추 숙임 각도(전경각): 어드레스 ${m.spinePostureAddr}° → 임팩트 ${m.spinePostureImpact}° (변화량 ${m.spineLossDeg}°, +는 상체 들림)
-- 엎어침(OTT) vs 샬로잉: ${m.ottShiftPct}% (+는 다운스윙 손이 바깥/공 쪽으로 엎어침, -는 안쪽 샬로잉)
-- 백스윙 탑 손 깊이: ${m.topHandDepthPct}% (+일수록 엉덩이 선 뒤로 깊게 진입)
-- 임팩트 손 들림: ${m.impactHandRisePct}% (+일수록 어드레스 대비 손이 위로 들림)
-- 임팩트 머리 앞뒤 움직임: ${m.headForwardPct}% (+는 공 쪽으로 쏠림)
-- 임팩트 머리 업다운: ${m.headDropImpactPct}% (+는 내려앉음, -는 헤드업)
-- 스윙 템포: ${m.tempoRatio} : 1 (백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s)`
+- 배치기(얼리 익스텐션): ${m.earlyExtensionPct}%
+- 척추 숙임 각도: 어드레스 ${m.spinePostureAddr}° → 임팩트 ${m.spinePostureImpact}° (변화 ${m.spineLossDeg}°)
+- 엎어침(OTT) vs 샬로잉: ${m.ottShiftPct}%
+- 백스윙 탑 손 깊이: ${m.topHandDepthPct}%
+- 임팩트 손 들림: ${m.impactHandRisePct}%
+- 임팩트 머리 앞뒤: ${m.headForwardPct}% / 업다운: ${m.headDropImpactPct}%
+- 스윙 템포: ${m.tempoRatio} : 1`
     : `[정면(Face-On) 관절 정량 지표]
-- 백스윙 탑 머리 스웨이: ${m.headSwayTopPct}% (어깨너비 대비, +는 뒤로 밀림)
-- 임팩트 머리 업다운: ${m.headDropImpactPct}% (+는 내려앉음, -는 헤드업)
+- 백스윙 탑 머리 스웨이(두개골 중심): ${m.headSwayTopPct}%
+- 임팩트 머리 업다운: ${m.headDropImpactPct}%
 - 백스윙 골반 스웨이: ${m.hipSwayTopPct}%
-- 임팩트 체중 이동(골반 슬라이드): ${m.hipSlideImpactPct}% (+는 타겟 방향 이동)
-- 척추 기울기: 어드레스 ${m.spineTiltAddr}° → 탑 ${m.spineTiltTop}° → 임팩트 ${m.spineTiltImpact}° (-값은 역피벗/상체 덤빔)
-- 임팩트 핸드퍼스트: ${m.handFirstPct}% (+는 손이 앞섬, -는 캐스팅/플리핑)
-- 왼팔 펴짐 각도: 임팩트 ${m.leadArmImpactDeg}° / 팔로우스루 ${m.leadArmFollowDeg}°
-- 스윙 템포: ${m.tempoRatio} : 1 (백스윙 ${m.backswingSec}s / 다운스윙 ${m.downswingSec}s)`;
+- 임팩트 체중 이동: ${m.hipSlideImpactPct}%
+- 척추 기울기: 어드레스 ${m.spineTiltAddr}° → 탑 ${m.spineTiltTop}° → 임팩트 ${m.spineTiltImpact}°
+- 임팩트 핸드퍼스트: ${m.handFirstPct}%
+- 왼팔 펴짐: 임팩트 ${m.leadArmImpactDeg}° / 팔로우스루 ${m.leadArmFollowDeg}°
+- 스윙 템포: ${m.tempoRatio} : 1`;
 
   const viewCaveat = isDtl
     ? '후면(DTL) 영상이므로 배치기(얼리 익스텐션), 척추 숙임 각도 유지, 엎어침(아웃-인)/샬로잉(인-아웃), 탑 손 깊이, 임팩트 손 들림을 중심으로 분석하고, 체중이동/핸드퍼스트처럼 정면에서만 보이는 항목은 추측하지 마세요.'
@@ -415,17 +430,23 @@ export async function requestAiCoaching({
   const isDriver = /드라이버|우드|유틸/.test(swing.club || '');
   const isWedge = /웨지/.test(swing.club || '');
   const clubRule = isDriver
-    ? '중요(드라이버·우드 원칙): 이 샷은 티샷/우드(어퍼블로우)입니다. 절대로 아이언처럼 "핸드퍼스트로 공을 눌러쳐라"거나 "다운블로우"를 지시하지 마세요. 드라이버는 임팩트 핸드퍼스트가 -3%~+5% 근처(중립)여도 정상이며, 머리와 상체를 공 뒤에 남기고(척추 기울기 10~28°) 올려치는 어퍼블로우 관점으로 코칭하세요.'
+    ? '클럽 원칙(드라이버·우드): 티샷/어퍼블로우 클럽입니다. 절대로 "핸드퍼스트로 공을 눌러쳐라"거나 "다운블로우"를 지시하지 마세요. 공 뒤에서 척추 기울기(10~28°)를 유지하며 올려치는 관점으로 코칭하세요.'
     : isWedge
-    ? '중요(웨지 원칙): 이 샷은 웨지입니다. 좁은 스탠스에서의 안정적인 머리 축 고정(±10% 이내)과 확실한 핸드퍼스트(+6% 이상)로 정확한 컨택과 거리 컨트롤을 만드는 관점으로 코칭하세요.'
-    : '중요(아이언 원칙): 이 샷은 아이언(다운블로우)입니다. 타겟 방향 체중 이동과 적절한 핸드퍼스트(+4% 이상)로 공을 먼저 맞히는 압축 임팩트 관점으로 코칭하세요.';
+    ? '클럽 원칙(웨지): 좁은 스탠스에서의 머리 축 고정(±10% 이내)과 확실한 핸드퍼스트(+6% 이상)로 컨택과 거리 컨트롤을 만드는 관점으로 코칭하세요.'
+    : '클럽 원칙(아이언): 다운블로우 클럽입니다. 타겟 방향 체중 이동과 적절한 핸드퍼스트(+4% 이상)로 공을 먼저 맞히는 압축 임팩트 관점으로 코칭하세요.';
 
-  const prompt = `당신은 현대 PGA/LPGA 투어 생체역학(GEARS 3D·TPI)에 정통한 한국어 골프 스윙 코치입니다.
-아래는 **${viewName}** 스윙 영상에서 추출한 핵심 4구간 스냅샷(어드레스, 백스윙 탑, 임팩트, 팔로우스루)과 MediaPipe 관절 기반 정량 지표, 그리고 사용자가 입력한 실제 구질 데이터입니다.
+  const amateurRule = `아마추어 실전 코칭 원칙 (필수 준수):
+1. [판정: 정상]으로 표시된 지표는 투어 평균·클럽별 기준·압축 동작을 이미 통과한 것이므로 절대 결함으로 지적하지 마세요.
+2. 2D 영상 오차(±3~5°)와 일반인의 유연성 한계를 감안해, 경미한 차이는 허용하고 [교정필요] 또는 [주의] 항목 중 실제 구질과 직결된 핵심 1~2가지만 집중 코칭하세요.
+3. 사용자가 입력한 구질이 정타(스트레이트/베스트 샷)라면 억지로 폼을 뜯어고치려 하지 말고 현재의 좋은 감각을 유지하는 방향 위주로 조언하세요.
+4. 복잡한 수치 나열보다 연습장에서 바로 몸으로 느낄 수 있는 쉽고 직관적인 감각으로 설명하세요.`;
+
+  const prompt = `당신은 현대 PGA/LPGA 투어 생체역학(GEARS 3D·TPI)을 아마추어 눈높이에 맞춰 쉽게 전달하는 한국어 골프 스윙 코치입니다.
+아래는 **${viewName}** 스윙 영상에서 추출한 핵심 4구간 스냅샷(어드레스, 백스윙 탑, 임팩트, 팔로우스루)과 클럽별 맞춤 판정이 완료된 개별 정량 지표, 그리고 사용자가 입력한 실제 구질 데이터입니다.
 
 ${viewCaveat}
 ${clubRule}
-참고: 임팩트 시 머리가 어드레스 대비 ↓0~24% 내려가는 것은 프로들도 쓰는 자연스러운 지면반력(압축)이므로 과도한 하강으로 지적하지 마세요.
+${amateurRule}
 뻔한 교과서식 칭찬은 줄이고 핵심 원인 위주로 명확하게 작성하세요.
 
 [샷 정보]
