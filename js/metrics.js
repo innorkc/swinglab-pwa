@@ -5,6 +5,8 @@
 
 export const LM = {
   NOSE: 0,
+  L_EAR: 7,
+  R_EAR: 8,
   L_SHOULDER: 11,
   R_SHOULDER: 12,
   L_ELBOW: 13,
@@ -18,6 +20,19 @@ export const LM = {
   L_ANKLE: 27,
   R_ANKLE: 28
 };
+
+/**
+ * Compute true skull center (cervical pivot axis) from Left & Right Ear midpoint.
+ * Unlike Nose (0), ear midpoint does NOT shift laterally when the golfer rotates their head!
+ */
+export function headCenter(lm) {
+  const le = lm[LM.L_EAR];
+  const re = lm[LM.R_EAR];
+  if (le && re) {
+    return { x: (le.x + re.x) / 2, y: (le.y + re.y) / 2 };
+  }
+  return lm[LM.NOSE];
+}
 
 function mid(a, b) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -487,9 +502,9 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
   const lmImp = frames[impactIdx].landmarks;
   const lmFol = frames[followIdx].landmarks;
 
-  const headAddr = lmAddr[LM.NOSE];
-  const headTop = lmTop[LM.NOSE];
-  const headImp = lmImp[LM.NOSE];
+  const headAddr = headCenter(lmAddr);
+  const headTop = headCenter(lmTop);
+  const headImp = headCenter(lmImp);
 
   const hipAddr = mid(lmAddr[LM.L_HIP], lmAddr[LM.R_HIP]);
   const hipTop = mid(lmTop[LM.L_HIP], lmTop[LM.R_HIP]);
@@ -649,8 +664,8 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
   const lmAddr = frames[addressIdx].landmarks;
   const lmImp = frames[impactIdx].landmarks;
 
-  const headAddr = lmAddr[LM.NOSE];
-  const headImp = lmImp[LM.NOSE];
+  const headAddr = headCenter(lmAddr);
+  const headImp = headCenter(lmImp);
   const hipImp = mid(lmImp[LM.L_HIP], lmImp[LM.R_HIP]);
   const shImp = mid(lmImp[LM.L_SHOULDER], lmImp[LM.R_SHOULDER]);
 
