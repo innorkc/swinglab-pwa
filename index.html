@@ -215,9 +215,15 @@
               <h3>🤖 AI 구질·스윙 심층 코칭</h3>
               <button id="btn-run-ai" class="small-primary-btn">AI 코칭 받기</button>
             </div>
+            <div class="field full" style="margin-bottom:10px;">
+              <label for="select-coaching-style">코칭 스타일</label>
+              <select id="select-coaching-style">
+                <option value="develop" selected>✨ 현행 스윙 발전형 (강점 유지 · 일관성/리듬 강화)</option>
+                <option value="fix">🔧 문제점 집중 교정형 (미스 원인 · 동작 집중 교정)</option>
+              </select>
+            </div>
             <p class="hint" id="ai-hint">
-              핵심 구간 4장 + 정량 지표 + 구질 정보를 Gemini에 전달해 원인 분석과 교정 드릴을 생성합니다.
-              (베스트 샷이 저장되어 있으면 자동으로 비교 분석합니다)
+              핵심 구간 4장 + 클럽별 정량 지표 + 구질 정보를 Gemini에 전달해 선택한 스타일로 코칭을 생성합니다.
             </p>
             <div id="ai-loading" class="ai-loading hidden">Gemini가 스윙 구간과 구질을 교차 분석하는 중...</div>
             <div id="ai-output" class="ai-output hidden"></div>
@@ -456,6 +462,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=121"></script>
+  <script type="module" src="./js/app.js?v=122"></script>
 </body>
 </html>
