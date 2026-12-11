@@ -762,17 +762,19 @@ export function buildFaceOnEvaluations(m, clubGroup = 'iron') {
       raw: m.headDropImpactPct,
       unit: '%',
       status:
-        m.headDropImpactPct >= -6 && m.headDropImpactPct <= 14
+        m.headDropImpactPct >= -5 && m.headDropImpactPct <= 24
           ? 'good'
-          : m.headDropImpactPct < -10 || m.headDropImpactPct > 22
+          : m.headDropImpactPct < -12 || m.headDropImpactPct > 34
           ? 'bad'
           : 'warn',
       note:
-        m.headDropImpactPct < -6
+        m.headDropImpactPct < -5
           ? '임팩트 시 헤드업(상체 들림) 경향 — 탑핑/슬라이스 주의'
-          : m.headDropImpactPct > 14
-          ? '다운스윙 시 머리가 과하게 내려앉음 — 뒷땅 주의'
-          : '적절한 임팩트 높이 유지'
+          : m.headDropImpactPct > 34
+          ? '임팩트 시 머리가 과도하게 주저앉음 — 뒷땅 주의'
+          : m.headDropImpactPct > 24
+          ? '하강 폭이 다소 큼 (뒷땅이 잦다면 하강량 조절 권장)'
+          : '자연스러운 임팩트 압축 및 높이 유지 (정상 ↓0~24%)'
     },
     {
       key: 'hipSlideImpactPct',
@@ -948,13 +950,20 @@ export function buildDtlEvaluations(m, clubGroup = 'iron') {
       value: `${m.headDropImpactPct > 0 ? '↓' : '↑'}${Math.abs(m.headDropImpactPct)}%`,
       raw: m.headDropImpactPct,
       unit: '%',
-      status: m.headDropImpactPct >= -6 && m.headDropImpactPct <= 14 ? 'good' : 'warn',
+      status:
+        m.headDropImpactPct >= -5 && m.headDropImpactPct <= 24
+          ? 'good'
+          : m.headDropImpactPct < -12 || m.headDropImpactPct > 34
+          ? 'bad'
+          : 'warn',
       note:
-        m.headDropImpactPct < -6
-          ? '임팩트 시 헤드업 경향'
-          : m.headDropImpactPct > 14
-          ? '다운스윙 시 머리 과도한 하강'
-          : '안정적인 머리 높이 유지'
+        m.headDropImpactPct < -5
+          ? '임팩트 시 헤드업 경향 — 상체 들림 주의'
+          : m.headDropImpactPct > 34
+          ? '임팩트 시 머리 과도한 하강 — 뒷땅 주의'
+          : m.headDropImpactPct > 24
+          ? '하강 폭이 다소 큼 (뒷땅 시 체크)'
+          : '자연스러운 임팩트 압축 및 높이 유지 (정상 ↓0~24%)'
     },
     {
       key: 'tempoRatio',
