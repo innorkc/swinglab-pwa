@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=118';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=132';
 import { drawSwingOverlay } from './overlay.js?v=114';
 import { SwingComparator } from './compare.js?v=114';
 import {
@@ -34,7 +34,7 @@ import {
 import { DIAGRAMS } from './diagrams.js?v=130';
 import { renderCorrectionGuide } from './correction.js?v=131';
 
-const METRICS_VERSION = '1.1.8';
+const METRICS_VERSION = '1.1.9';
 
 // --- App State ---
 const state = {
