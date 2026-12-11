@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=104';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=112';
 import { drawSwingOverlay } from './overlay.js?v=101';
 import { SwingComparator } from './compare.js?v=101';
 import {
@@ -913,18 +913,35 @@ function bindEvents() {
     const swing = state.currentSwing;
     if (!swing) return;
     stopPlayback();
+    const lastIdx = swing.frames.length - 1;
     const nextOverride = {
       address: swing.phases.address,
       top: swing.phases.top,
       impact: swing.phases.impact,
+      follow: swing.phases.follow,
+      finish: swing.phases.finish,
       [phaseKey]: state.currentFrameIdx
     };
-    // Keep chronological order valid
+    // Keep chronological order valid across all 5 pinned phases
     if (phaseKey === 'address' && nextOverride.top <= nextOverride.address) {
-      nextOverride.top = Math.min(swing.frames.length - 3, nextOverride.address + 3);
+      nextOverride.top = Math.min(lastIdx - 3, nextOverride.address + 3);
     }
     if (phaseKey === 'top' && nextOverride.impact <= nextOverride.top) {
-      nextOverride.impact = Math.min(swing.frames.length - 2, nextOverride.top + 3);
+      nextOverride.impact = Math.min(lastIdx - 2, nextOverride.top + 3);
+    }
+    if (phaseKey === 'impact' && nextOverride.follow <= nextOverride.impact) {
+      nextOverride.follow = Math.min(lastIdx, nextOverride.impact + 3);
+    }
+    if (phaseKey === 'follow') {
+      if (nextOverride.follow <= nextOverride.impact) {
+        nextOverride.follow = Math.min(lastIdx, nextOverride.impact + 1);
+      }
+      if (nextOverride.finish < nextOverride.follow) {
+        nextOverride.finish = nextOverride.follow;
+      }
+    }
+    if (phaseKey === 'finish' && nextOverride.finish < nextOverride.follow) {
+      nextOverride.follow = Math.max(nextOverride.impact + 1, nextOverride.finish);
     }
 
     const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
@@ -958,6 +975,8 @@ function bindEvents() {
   $('btn-pin-address').addEventListener('click', () => pinPhase('address', '어드레스'));
   $('btn-pin-top').addEventListener('click', () => pinPhase('top', '백스윙 탑'));
   $('btn-pin-impact').addEventListener('click', () => pinPhase('impact', '임팩트'));
+  $('btn-pin-follow').addEventListener('click', () => pinPhase('follow', '팔로우스루'));
+  $('btn-pin-finish').addEventListener('click', () => pinPhase('finish', '피니시'));
 
   // Overlay toggles
   document.querySelectorAll('.overlay-toggles input[data-ov]').forEach((cb) => {
