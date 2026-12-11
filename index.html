@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./css/style.css?v=129" />
+  <link rel="stylesheet" href="./css/style.css?v=130" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -455,10 +455,35 @@
       </button>
     </nav>
 
+    <!-- Full-Screen Zoomable Image Lightbox -->
+    <div id="img-lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="스윙 사진 확대 보기">
+      <div class="lb-header">
+        <div class="lb-title-wrap">
+          <div id="lb-title" class="lb-title">스윙 사진 확대</div>
+          <div id="lb-caption" class="lb-caption"></div>
+        </div>
+        <button type="button" id="lb-close" class="lb-close-btn" aria-label="닫기">✕</button>
+      </div>
+      <div id="lb-stage" class="lb-stage">
+        <img id="lb-img" class="lb-img" alt="확대 스윙 사진" draggable="false" />
+      </div>
+      <div class="lb-footer">
+        <div id="lb-switch-row" class="lb-switch-row hidden">
+          <button type="button" id="lb-btn-orig" class="lb-pill active">📸 내 스윙</button>
+          <button type="button" id="lb-btn-guide" class="lb-pill">🎯 목표 교정축</button>
+        </div>
+        <div class="lb-zoom-controls">
+          <button type="button" id="lb-zoom-out" class="lb-zoom-btn">−</button>
+          <button type="button" id="lb-zoom-reset" class="lb-zoom-btn lb-zoom-val">1.0x</button>
+          <button type="button" id="lb-zoom-in" class="lb-zoom-btn">＋</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast Notification -->
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=129"></script>
+  <script type="module" src="./js/app.js?v=130"></script>
 </body>
 </html>
