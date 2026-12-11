@@ -103,7 +103,7 @@ async function callGenerateContent({
     let lastErrorMsg = '';
     let lastStatus = 0;
 
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 4; attempt++) {
       const res = await fetch(cleanProxy, {
         method: 'POST',
         headers: {
@@ -151,9 +151,9 @@ async function callGenerateContent({
       if (res.status === 401) {
         throw new Error(`초대 비밀번호가 일치하지 않습니다: ${msg}`);
       }
-      if ((res.status === 503 || res.status === 500 || res.status === 504) && attempt < 3) {
-        const waitMs = attempt === 1 ? 1600 : 3200;
-        onStatus?.(`서버 일시 혼잡(${res.status}) — ${(waitMs / 1000).toFixed(1)}초 후 자동 재시도 (${attempt}/2)...`);
+      if ((res.status === 503 || res.status === 500 || res.status === 504) && attempt < 4) {
+        const waitMs = attempt * 1500;
+        onStatus?.(`${modelId} 서버 일시 혼잡(${res.status}) — ${(waitMs / 1000).toFixed(1)}초 후 자동 재시도 (${attempt}/3)...`);
         await sleep(waitMs);
         continue;
       }
@@ -514,44 +514,18 @@ ${baselineBlock}
     }
   }
 
-  const primary = normalizeModelId(model);
-  const fallbackChain = [
-    primary,
-    'gemini-3.8-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-4-hydrogen'
-  ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
-
-  let lastErr = null;
-  for (let i = 0; i < fallbackChain.length; i++) {
-    const targetModel = fallbackChain[i];
-    if (i > 0) {
-      onStatus?.(`${primary} 서버 혼잡으로 예비 무료 모델(${targetModel})로 자동 전환 중...`);
-    }
-    try {
-      const res = await callGenerateContent({
-        apiKey,
-        proxyUrl,
-        accessCode,
-        aiMode,
-        model: targetModel,
-        contents: [{ role: 'user', parts }],
-        maxOutputTokens: 6144,
-        temperature: 0.4,
-        onStatus
-      });
-      if (i > 0) {
-        return `> 💡 *${primary} 일시 혼잡(503)으로 **${res.modelUsed}** 모델로 자동 분석했습니다.*\n\n${res.text}`;
-      }
-      return res.text;
-    } catch (err) {
-      lastErr = err;
-      // Only fall back to another model on 503/500/504/429/404
-      if (err.status && ![503, 500, 504, 429, 404].includes(err.status)) {
-        throw err;
-      }
-    }
-  }
-
-  throw lastErr || new Error('AI 코칭 요청에 실패했습니다.');
+  // Stay strictly on the selected model (default: gemini-4-hydrogen) with automatic 503 retries
+  const primary = normalizeModelId(model || 'gemini-4-hydrogen');
+  const res = await callGenerateContent({
+    apiKey,
+    proxyUrl,
+    accessCode,
+    aiMode,
+    model: primary,
+    contents: [{ role: 'user', parts }],
+    maxOutputTokens: 6144,
+    temperature: 0.4,
+    onStatus
+  });
+  return res.text;
 }
