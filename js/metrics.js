@@ -445,10 +445,10 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
     }
   }
 
-  const takeawayIdx = Math.min(
-    topIdx - 1,
-    Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
-  );
+  const takeawayIdx =
+    overridePhases?.takeaway != null
+      ? Math.max(addressIdx + 1, Math.min(topIdx - 1, overridePhases.takeaway))
+      : Math.min(topIdx - 1, Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35)));
 
   const backswingTime = Math.max(0.15, frames[topIdx].time - frames[startMoveIdx].time);
   let impactIdx = overridePhases?.impact != null ? Math.max(topIdx + 1, Math.min(n - 2, overridePhases.impact)) : Math.min(n - 2, topIdx + 3);
@@ -637,10 +637,10 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
     }
   }
 
-  const takeawayIdx = Math.min(
-    topIdx - 1,
-    Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35))
-  );
+  const takeawayIdx =
+    overridePhases?.takeaway != null
+      ? Math.max(addressIdx + 1, Math.min(topIdx - 1, overridePhases.takeaway))
+      : Math.min(topIdx - 1, Math.max(addressIdx + 1, Math.round(startMoveIdx + (topIdx - startMoveIdx) * 0.35)));
 
   // Impact (DTL): time-based search for bottom of hand arc (max handY) after Top
   const backswingTime = Math.max(0.15, frames[topIdx].time - frames[startMoveIdx].time);
