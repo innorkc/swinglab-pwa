@@ -31,7 +31,7 @@ import {
   testGeminiConnection,
   cleanApiKey
 } from './gemini.js?v=128';
-import { DIAGRAMS } from './diagrams.js?v=127';
+import { DIAGRAMS } from './diagrams.js?v=129';
 
 const METRICS_VERSION = '1.1.8';
 
@@ -462,7 +462,11 @@ function formatCoachingRich(text, swing) {
     const leftPane = src
       ? `<div class="ai-compare-col"><img src="${src}" alt="${phaseTitles[phaseKey]}" /><div class="ai-compare-cap">📸 내 스윙 (${phaseTitles[phaseKey]})</div></div>`
       : '';
-    const rightPane = `<div class="ai-compare-col">${diag.svg}<div class="ai-compare-cap ideal">✨ ${escapeHtml(diag.title.replace('모범 자세: ', ''))}</div></div>`;
+    const flipStyle = swing?.handedness === 'left' ? ' style="transform:scaleX(-1)"' : '';
+    const rightVisual = diag.image
+      ? `<img src="${diag.image}" alt="${escapeHtml(diag.title)}"${flipStyle} loading="lazy" />`
+      : diag.svg || '';
+    const rightPane = `<div class="ai-compare-col">${rightVisual}<div class="ai-compare-cap ideal">✨ ${escapeHtml(diag.title.replace('모범 자세: ', ''))}</div><div class="ai-compare-sub">${escapeHtml(diag.caption)}</div></div>`;
     return `<div class="ai-compare-card">${leftPane}${rightPane}</div>`;
   });
 
