@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=101';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=104';
 import { drawSwingOverlay } from './overlay.js?v=101';
 import { SwingComparator } from './compare.js?v=101';
 import {
@@ -201,12 +201,14 @@ async function handleRunAnalysis() {
 
     setProgress('촬영 각도 자동 판별 및 클럽별 지표 계산 중...', 95);
     const club = $('input-club').value;
+    const aspect = (rawResult.height || 640) / (rawResult.width || 480);
     const { viewType, autoDetected, phases, metrics, evaluations, normalizedFrames } = computeSwingMetrics(
       rawResult.frames,
       handedness,
       requestedView,
       null,
-      club
+      club,
+      aspect
     );
 
     setProgress('핵심 4구간 스냅샷 생성 중...', 98);
@@ -926,7 +928,8 @@ function bindEvents() {
     }
 
     const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
-    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, nextOverride, swing.club);
+    const aspect = (swing.height || 640) / (swing.width || 480);
+    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, nextOverride, swing.club, aspect);
     swing.phases = recalculated.phases;
     swing.metrics = recalculated.metrics;
     swing.evaluations = recalculated.evaluations;
@@ -1002,11 +1005,19 @@ function bindEvents() {
   });
 
   $('setting-proxy-url').addEventListener('input', () => {
-    state.settings = saveSettings({ proxyUrl: $('setting-proxy-url').value.trim() });
+    const val = $('setting-proxy-url').value.trim();
+    state.settings = saveSettings({ proxyUrl: val || 'https://swinglab-ai-proxy.innorkc.workers.dev' });
   });
 
   $('setting-access-code').addEventListener('input', () => {
     state.settings = saveSettings({ accessCode: $('setting-access-code').value.trim() });
+  });
+
+  $('btn-toggle-code-vis').addEventListener('click', () => {
+    const inp = $('setting-access-code');
+    const isHidden = inp.type === 'password';
+    inp.type = isHidden ? 'text' : 'password';
+    $('btn-toggle-code-vis').textContent = isHidden ? '🙈 숨기기' : '👁️ 보기';
   });
 
   // Auto-save Gemini key & model immediately on edit/change (prevents stale settings)
