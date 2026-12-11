@@ -562,7 +562,17 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
   const spineTiltImpact = round1(spineTiltDeg(hipImp, shImp));
   const handFirstPct = round1((((handX[impactIdx] - handX[addressIdx]) * targetDir) / refScale) * 100);
   const leadArmImpactDeg = round1(angleDeg(lmImp[leadSh], lmImp[leadEl], lmImp[leadWr]));
-  const leadArmFollowDeg = round1(angleDeg(lmFol[leadSh], lmFol[leadEl], lmFol[leadWr]));
+  // Measure peak lead-arm extension across the post-impact release zone (impact+1 .. followIdx)
+  // so natural P9 finish fold or 1-frame timing jitter never triggers false chicken-wing warnings
+  let maxFollowArm = angleDeg(lmFol[leadSh], lmFol[leadEl], lmFol[leadWr]);
+  const relStart = Math.min(followIdx, impactIdx + 1);
+  for (let i = relStart; i <= followIdx; i++) {
+    const flm = frames[i]?.landmarks;
+    if (!flm) continue;
+    const deg = angleDeg(flm[leadSh], flm[leadEl], flm[leadWr]);
+    if (deg > maxFollowArm) maxFollowArm = deg;
+  }
+  const leadArmFollowDeg = round1(maxFollowArm);
   const backTime = Math.max(0.05, frames[topIdx].time - frames[startMoveIdx].time);
   const downTime = Math.max(0.05, frames[impactIdx].time - frames[topIdx].time);
   const tempoRatio = round1(backTime / downTime);
@@ -900,12 +910,12 @@ export function buildFaceOnEvaluations(m, clubGroup = 'iron') {
       value: `${m.leadArmFollowDeg}°`,
       raw: m.leadArmFollowDeg,
       unit: '°',
-      status: m.leadArmFollowDeg >= 152 ? 'good' : m.leadArmFollowDeg >= 138 ? 'warn' : 'bad',
+      status: m.leadArmFollowDeg >= 148 ? 'good' : m.leadArmFollowDeg >= 128 ? 'warn' : 'bad',
       note:
-        m.leadArmFollowDeg < 138
-          ? '치킨윙(왼팔 접힘) 경향 — 슬라이스·비거리 손실 원인'
-          : m.leadArmFollowDeg < 152
-          ? '팔로우스루 시 왼팔이 약간 접힘'
+        m.leadArmFollowDeg < 128
+          ? '치킨윙(왼팔 접힘) 경향 — 단, 훅그립 로테이션·2D 원근 착시 여부 함께 확인'
+          : m.leadArmFollowDeg < 148
+          ? '팔로우스루 왼팔 약간 접힘 (훅그립·몸통 회전 시 정상 범위 가능)'
           : '시원하게 뻗어지는 릴리스 아크'
     },
     {
