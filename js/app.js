@@ -32,6 +32,8 @@ import {
   cleanApiKey
 } from './gemini.js?v=102';
 
+const METRICS_VERSION = '1.1.4';
+
 // --- App State ---
 const state = {
   settings: loadSettings(),
@@ -242,6 +244,7 @@ async function handleRunAnalysis() {
       phases,
       metrics,
       evaluations,
+      metricsVersion: METRICS_VERSION,
       keyframes,
       aiCoaching: null,
       driveJsonId: null,
@@ -950,6 +953,7 @@ function bindEvents() {
     swing.phases = recalculated.phases;
     swing.metrics = recalculated.metrics;
     swing.evaluations = recalculated.evaluations;
+    swing.metricsVersion = METRICS_VERSION;
     swing.updatedAt = Date.now();
 
     const blob = await getVideoBlob(swing.id);
@@ -1211,6 +1215,52 @@ function bindEvents() {
   });
 }
 
+/**
+ * Automatically upgrade all existing saved swings when the biomechanics engine updates,
+ * preserving each swing's phases (including user-pinned frames) without re-running MediaPipe.
+ */
+async function autoUpgradeSavedSwings() {
+  const swings = await getAllSwings();
+  let upgraded = 0;
+
+  for (const s of swings) {
+    if (s.metricsVersion === METRICS_VERSION) continue;
+    if (!Array.isArray(s.frames) || s.frames.length < 6) continue;
+    try {
+      const viewType = s.viewType || s.metrics?.viewType || 'face-on';
+      const aspect = (s.height || 640) / (s.width || 480);
+      const keepPhases = s.phases
+        ? {
+            address: s.phases.address,
+            top: s.phases.top,
+            impact: s.phases.impact,
+            follow: s.phases.follow,
+            finish: s.phases.finish
+          }
+        : null;
+      const recalculated = computeSwingMetrics(
+        s.frames,
+        s.handedness || 'right',
+        viewType,
+        keepPhases,
+        s.club || '미들아이언(7-8I)',
+        aspect
+      );
+      s.phases = recalculated.phases;
+      s.metrics = recalculated.metrics;
+      s.evaluations = recalculated.evaluations;
+      s.metricsVersion = METRICS_VERSION;
+      s.updatedAt = Date.now();
+      await saveSwingRecord(s);
+      upgraded++;
+    } catch (e) {
+      console.warn('Auto-upgrade skipped for swing:', s.id, e);
+    }
+  }
+
+  return upgraded;
+}
+
 async function bootstrap() {
   initSettingsUI();
   comparator = new SwingComparator({
@@ -1226,7 +1276,11 @@ async function bootstrap() {
   });
 
   bindEvents();
+  const upgradedCount = await autoUpgradeSavedSwings();
   state.swings = await getAllSwings();
+  if (upgradedCount > 0) {
+    showToast(`기존 스윙 ${upgradedCount}건이 최신 분석 기준으로 자동 업데이트되었습니다!`, 3500);
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
