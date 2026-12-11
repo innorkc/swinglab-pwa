@@ -476,10 +476,31 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
     }
   }
 
+  // Follow-through (P8 Release): ~28%-45% of downswing time after Impact,
+  // when hands reach hip/waist height and extend furthest toward the target.
   let followIdx =
     overridePhases?.follow != null
       ? Math.max(impactIdx + 1, Math.min(n - 1, overridePhases.follow))
-      : Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
+      : Math.min(n - 1, impactIdx + 2);
+  if (overridePhases?.follow == null) {
+    const downDur = Math.max(0.12, frames[impactIdx].time - frames[topIdx].time);
+    const minFolTime = frames[impactIdx].time + Math.max(0.035, downDur * 0.22);
+    const maxFolTime = frames[impactIdx].time + Math.max(0.11, downDur * 0.48);
+    const hipYAddr = (addrLm[LM.L_HIP].y + addrLm[LM.R_HIP].y) / 2;
+    let bestFolScore = -Infinity;
+    for (let i = impactIdx + 1; i < n; i++) {
+      const t = frames[i].time;
+      if (t < minFolTime) continue;
+      if (t > maxFolTime) break;
+      const extOut = ((handX[i] - handX[impactIdx]) * targetDir) / refScale;
+      const distToWaist = Math.abs(handY[i] - hipYAddr) / refScale;
+      const score = extOut * 1.1 - distToWaist * 1.2;
+      if (score > bestFolScore) {
+        bestFolScore = score;
+        followIdx = i;
+      }
+    }
+  }
   let finishIdx =
     overridePhases?.finish != null ? Math.max(followIdx, Math.min(n - 1, overridePhases.finish)) : n - 1;
   if (overridePhases?.finish == null) {
@@ -642,10 +663,28 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
     }
   }
 
+  // Follow-through (P8 Release on DTL): ~22%-48% of downswing time after Impact at waist height
   let followIdx =
     overridePhases?.follow != null
       ? Math.max(impactIdx + 1, Math.min(n - 1, overridePhases.follow))
-      : Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
+      : Math.min(n - 1, impactIdx + 2);
+  if (overridePhases?.follow == null) {
+    const downDur = Math.max(0.12, frames[impactIdx].time - frames[topIdx].time);
+    const minFolTime = frames[impactIdx].time + Math.max(0.035, downDur * 0.22);
+    const maxFolTime = frames[impactIdx].time + Math.max(0.11, downDur * 0.48);
+    let bestFolScore = -Infinity;
+    for (let i = impactIdx + 1; i < n; i++) {
+      const t = frames[i].time;
+      if (t < minFolTime) continue;
+      if (t > maxFolTime) break;
+      const distToWaist = Math.abs(handY[i] - hipAddr.y) / torsoScale;
+      const score = -distToWaist;
+      if (score > bestFolScore) {
+        bestFolScore = score;
+        followIdx = i;
+      }
+    }
+  }
   let finishIdx =
     overridePhases?.finish != null ? Math.max(followIdx, Math.min(n - 1, overridePhases.finish)) : n - 1;
   if (overridePhases?.finish == null) {
