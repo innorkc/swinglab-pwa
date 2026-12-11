@@ -131,10 +131,11 @@ export default {
       return jsonResponse({ error: { message: 'contents가 비어 있습니다.' } }, 400, origin);
     }
 
-    // 6. Forward to Google AI Studio (generativelanguage.googleapis.com)
-    const googleUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      targetModel
-    )}:generateContent`;
+    // 6. Forward to Vertex AI (uses GCP credits directly) with fallback to AI Studio
+    const normalizedContents = body.contents.map((c) => ({
+      role: c && c.role ? c.role : 'user',
+      parts: c && Array.isArray(c.parts) ? c.parts : []
+    }));
 
     const generationConfig = {
       temperature: typeof body.temperature === 'number' ? body.temperature : 0.4,
@@ -146,17 +147,43 @@ export default {
       generationConfig.thinkingConfig = { thinkingLevel };
     }
 
-    const googleRes = await fetch(googleUrl, {
+    const reqPayload = JSON.stringify({
+      contents: normalizedContents,
+      generationConfig
+    });
+
+    const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
+      targetModel
+    )}:generateContent`;
+    const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      targetModel
+    )}:generateContent`;
+
+    let googleRes = await fetch(vertexUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey
       },
-      body: JSON.stringify({
-        contents: body.contents,
-        generationConfig
-      })
+      body: reqPayload
     });
+    let endpointTag = 'vertex-gcp';
+
+    // If Vertex AI is not enabled or rejects the key, try AI Studio as fallback
+    if (googleRes.status === 401 || googleRes.status === 403 || googleRes.status === 404) {
+      const fallbackRes = await fetch(studioUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: reqPayload
+      });
+      if (fallbackRes.ok) {
+        googleRes = fallbackRes;
+        endpointTag = 'ai-studio';
+      }
+    }
 
     const respText = await googleRes.text();
     return new Response(respText, {
@@ -165,6 +192,7 @@ export default {
         'Content-Type': 'application/json; charset=utf-8',
         'X-SwingLab-Tier': tier,
         'X-SwingLab-Model': targetModel,
+        'X-SwingLab-Endpoint': endpointTag,
         ...corsHeaders(origin)
       }
     });
