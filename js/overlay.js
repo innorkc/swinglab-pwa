@@ -3,7 +3,7 @@
  * Skeleton, Head Box (address reference), Spine Axis, Hip Guide Line, Hand Path Trajectory.
  */
 
-import { LM, buildCleanHandPath } from './metrics.js?v=101';
+import { LM, buildCleanHandPath, headCenter } from './metrics.js?v=114';
 
 const BONES = [
   [LM.L_SHOULDER, LM.R_SHOULDER],
@@ -36,9 +36,9 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
 
   ctx.save();
 
-  // 1. Address Head Reference Box
+  // 1. Address Head Reference Box (anchored on skull center / ear midpoint, not nose)
   if (headBox) {
-    const ah = addr[LM.NOSE];
+    const ah = headCenter(addr);
     const shMid = {
       x: ((addr[LM.L_SHOULDER].x + addr[LM.R_SHOULDER].x) / 2) * w,
       y: ((addr[LM.L_SHOULDER].y + addr[LM.R_SHOULDER].y) / 2) * h
@@ -55,7 +55,7 @@ export function drawSwingOverlay(ctx, w, h, frames, frameIdx, phases, options = 
     ctx.strokeRect(ah.x * w - r, ah.y * h - r, r * 2, r * 2);
     ctx.setLineDash([]);
 
-    const ch = cur[LM.NOSE];
+    const ch = headCenter(cur);
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
     ctx.arc(ch.x * w, ch.y * h, 5, 0, Math.PI * 2);
