@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=122';
+} from './gemini.js?v=125';
 
 const METRICS_VERSION = '1.1.8';
 
@@ -432,7 +432,7 @@ function renderMetrics(swing) {
 function renderAiCoaching(swing) {
   const out = $('ai-output');
   if (swing.aiCoaching) {
-    out.innerHTML = formatMarkdownSimple(swing.aiCoaching);
+    out.innerHTML = formatCoachingRich(swing.aiCoaching, swing);
     out.classList.remove('hidden');
   } else {
     out.classList.add('hidden');
@@ -440,14 +440,42 @@ function renderAiCoaching(swing) {
   }
 }
 
-function formatMarkdownSimple(text) {
-  const esc = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return esc
+function formatCoachingRich(text, swing) {
+  const esc = escapeHtml(text);
+  const phaseTitles = {
+    address: '어드레스',
+    top: '백스윙 탑',
+    impact: '임팩트',
+    follow: '팔로우스루'
+  };
+
+  let html = esc
     .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
+  // Render inline user swing snapshots safely (validated base64 data URLs only)
+  html = html.replace(/\[\[IMG:(address|top|impact|follow)\]\]/g, (_, key) => {
+    const src = safeDataImage(swing?.keyframes?.[key]);
+    if (!src) return '';
+    return `<div class="ai-inline-shot"><img src="${src}" alt="${phaseTitles[key]}" /><div class="ai-inline-cap">📸 내 스윙 체크 — ${phaseTitles[key]}</div></div>`;
+  });
+
+  // Render safe YouTube drill search buttons (strict https://www.youtube.com/results?search_query=...)
+  html = html.replace(/\[\[YT:([^\]]{2,70})\]\]/g, (_, rawQuery) => {
+    // Decode escaped entities back only for clean search query encoding
+    const plainQuery = rawQuery
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .trim();
+    if (!plainQuery) return '';
+    const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(plainQuery)}`;
+    return `<a class="yt-drill-btn" href="${ytUrl}" target="_blank" rel="noopener noreferrer">▶ ${escapeHtml(plainQuery)} (유튜브 레슨)</a>`;
+  });
+
+  return html;
 }
 
 async function renderCurrentStageFrame() {
