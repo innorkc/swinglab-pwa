@@ -599,7 +599,12 @@ async function handleRunAiCoaching() {
       }
     });
 
-    swing.aiCoaching = text;
+    const styleTag =
+      coachingStyle === 'fix'
+        ? `### 🔧 문제점 집중 교정형 코칭 (${swing.club} · ${swing.ballFlight})`
+        : `### ✨ 현행 스윙 발전형 코칭 (${swing.club} · ${swing.ballFlight})`;
+    swing.aiCoaching = `${styleTag}\n\n${text}`;
+    swing.aiCoachingStyle = coachingStyle;
     swing.updatedAt = Date.now();
     await saveSwingRecord(swing);
     state.swings = await getAllSwings();
