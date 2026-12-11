@@ -32,7 +32,7 @@ import {
   cleanApiKey
 } from './gemini.js?v=128';
 import { DIAGRAMS } from './diagrams.js?v=130';
-import { renderCorrectionGuide } from './correction.js?v=130';
+import { renderCorrectionGuide } from './correction.js?v=131';
 
 const METRICS_VERSION = '1.1.8';
 
