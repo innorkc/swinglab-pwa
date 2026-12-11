@@ -85,11 +85,16 @@ async function callGenerateContent({
   contents,
   maxOutputTokens = 6144,
   temperature = 0.4,
+  thinkingLevel = 'medium',
   onStatus = null
 }) {
   const useProxy = aiMode === 'proxy' && proxyUrl && proxyUrl.trim();
   const key = cleanApiKey(apiKey);
   const modelId = normalizeModelId(model);
+  const isGemini4 = /^gemini-4-/i.test(modelId);
+  const effectiveThinkingLevel = isGemini4 && ['low', 'medium', 'high', 'xhigh'].includes(thinkingLevel)
+    ? thinkingLevel
+    : null;
 
   if (useProxy) {
     const cleanProxy = proxyUrl.trim();
@@ -104,18 +109,22 @@ async function callGenerateContent({
     let lastStatus = 0;
 
     for (let attempt = 1; attempt <= 4; attempt++) {
+      const proxyPayload = {
+        model: modelId,
+        contents,
+        temperature,
+        maxOutputTokens
+      };
+      if (effectiveThinkingLevel) {
+        proxyPayload.thinkingLevel = effectiveThinkingLevel;
+      }
       const res = await fetch(cleanProxy, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-SwingLab-Code': accessCode.trim()
         },
-        body: JSON.stringify({
-          model: modelId,
-          contents,
-          temperature,
-          maxOutputTokens
-        })
+        body: JSON.stringify(proxyPayload)
       });
 
       if (res.ok) {
@@ -189,7 +198,8 @@ async function callGenerateContent({
           contents,
           generationConfig: {
             temperature,
-            maxOutputTokens
+            maxOutputTokens,
+            ...(effectiveThinkingLevel ? { thinkingConfig: { thinkingLevel: effectiveThinkingLevel } } : {})
           }
         })
       });
