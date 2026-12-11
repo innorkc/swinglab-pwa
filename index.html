@@ -350,7 +350,10 @@
               <input type="url" id="setting-proxy-url" value="https://swinglab-ai-proxy.innorkc.workers.dev" placeholder="https://swinglab-ai-proxy.innorkc.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false" />
             </div>
             <div class="field full">
-              <label for="setting-access-code">초대 비밀번호</label>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <label for="setting-access-code">초대 비밀번호</label>
+                <button type="button" id="btn-toggle-code-vis" class="text-btn">👁️ 보기</button>
+              </div>
               <input type="password" id="setting-access-code" placeholder="운영자에게 받은 비밀번호 입력" autocomplete="off" autocapitalize="off" spellcheck="false" />
             </div>
           </div>
@@ -449,6 +452,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=103"></script>
+  <script type="module" src="./js/app.js?v=104"></script>
 </body>
 </html>
