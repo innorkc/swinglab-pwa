@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=115';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=117';
 import { drawSwingOverlay } from './overlay.js?v=114';
 import { SwingComparator } from './compare.js?v=114';
 import {
@@ -919,15 +919,24 @@ function bindEvents() {
     const lastIdx = swing.frames.length - 1;
     const nextOverride = {
       address: swing.phases.address,
+      takeaway: swing.phases.takeaway,
       top: swing.phases.top,
       impact: swing.phases.impact,
       follow: swing.phases.follow,
       finish: swing.phases.finish,
       [phaseKey]: state.currentFrameIdx
     };
-    // Keep chronological order valid across all 5 pinned phases
+    // Keep chronological order valid across all 6 pinned phases
     if (phaseKey === 'address' && nextOverride.top <= nextOverride.address) {
       nextOverride.top = Math.min(lastIdx - 3, nextOverride.address + 3);
+    }
+    if (phaseKey === 'takeaway') {
+      if (nextOverride.takeaway <= nextOverride.address) {
+        nextOverride.takeaway = Math.min(lastIdx - 4, nextOverride.address + 1);
+      }
+      if (nextOverride.top <= nextOverride.takeaway) {
+        nextOverride.top = Math.min(lastIdx - 3, nextOverride.takeaway + 2);
+      }
     }
     if (phaseKey === 'top' && nextOverride.impact <= nextOverride.top) {
       nextOverride.impact = Math.min(lastIdx - 2, nextOverride.top + 3);
@@ -977,6 +986,7 @@ function bindEvents() {
   };
 
   $('btn-pin-address').addEventListener('click', () => pinPhase('address', '어드레스'));
+  $('btn-pin-takeaway').addEventListener('click', () => pinPhase('takeaway', '테이크백'));
   $('btn-pin-top').addEventListener('click', () => pinPhase('top', '백스윙 탑'));
   $('btn-pin-impact').addEventListener('click', () => pinPhase('impact', '임팩트'));
   $('btn-pin-follow').addEventListener('click', () => pinPhase('follow', '팔로우스루'));
