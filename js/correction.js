@@ -162,8 +162,8 @@ export async function renderCorrectionGuide(snapshotDataUrl, swing, phaseKey, di
   const phaseIdx = typeof phases[phaseKey] === 'number' ? phases[phaseKey] : phases.impact ?? 0;
   const addrIdx = typeof phases.address === 'number' ? phases.address : 0;
 
-  const lm = frames[phaseIdx]?.lm;
-  const addrLm = frames[addrIdx]?.lm || lm;
+  const lm = frames[phaseIdx]?.landmarks || frames[phaseIdx]?.lm;
+  const addrLm = frames[addrIdx]?.landmarks || frames[addrIdx]?.lm || lm;
   if (!lm) {
     return canvas.toDataURL('image/jpeg', 0.92);
   }
@@ -369,7 +369,7 @@ export async function renderCorrectionGuide(snapshotDataUrl, swing, phaseKey, di
     // Draw actual downswing hand path (Amber)
     const pts = [];
     for (let i = topIdx; i <= impIdx; i++) {
-      const flm = frames[i]?.lm;
+      const flm = frames[i]?.landmarks || frames[i]?.lm;
       if (!flm) continue;
       const hm = mid(pt(flm, 15, w, h), pt(flm, 16, w, h));
       if (hm) pts.push(hm);
