@@ -570,6 +570,42 @@ html, body {
 .status-warn { color: var(--warn); }
 .status-bad { color: var(--danger); }
 
+/* Segmented Toggle (AI Coaching Style) */
+.seg-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #0d151c;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  margin-bottom: 10px;
+}
+
+.seg-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 9px;
+  padding: 9px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.seg-btn.active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.seg-btn.active[data-style="fix"] {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
+
 /* AI Output */
 .ai-loading {
   padding: 14px;
