@@ -3,9 +3,9 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=113';
-import { drawSwingOverlay } from './overlay.js?v=101';
-import { SwingComparator } from './compare.js?v=101';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=114';
+import { drawSwingOverlay } from './overlay.js?v=114';
+import { SwingComparator } from './compare.js?v=114';
 import {
   loadSettings,
   saveSettings,
