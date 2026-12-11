@@ -46,6 +46,7 @@ const state = {
   playing: false,
   playSpeed: 0.5,
   playTimer: null,
+  coachingStyle: 'develop',
   overlays: {
     skeleton: true,
     headBox: true,
@@ -575,7 +576,7 @@ async function handleRunAiCoaching() {
       (s.viewType || s.metrics?.viewType || 'face-on') === curView
   );
 
-  const coachingStyle = $('select-coaching-style')?.value || 'develop';
+  const coachingStyle = state.coachingStyle || 'develop';
   $('btn-run-ai').disabled = true;
   $('ai-loading').textContent =
     coachingStyle === 'fix'
@@ -1055,6 +1056,20 @@ function bindEvents() {
 
   $('btn-upload-drive-one').addEventListener('click', () => uploadCurrentToDrive(false));
   $('btn-run-ai').addEventListener('click', handleRunAiCoaching);
+
+  // Coaching style segmented toggle
+  document.querySelectorAll('#coaching-style-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.coachingStyle = btn.dataset.style || 'develop';
+      document.querySelectorAll('#coaching-style-group .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      $('ai-hint').innerHTML =
+        state.coachingStyle === 'fix'
+          ? '🔧 <strong>문제점 집중 교정</strong>: 미스 구질의 핵심 원인과 폼 교정 드릴을 직설적으로 제시합니다.'
+          : '✨ <strong>현행 스윙 발전</strong>: 현재 강점을 살려 일관성·리듬을 높이는 실전 코칭을 제시합니다.';
+    });
+  });
 
   // Library filters & sync
   $('filter-club').addEventListener('change', renderLibrary);
