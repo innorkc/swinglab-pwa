@@ -636,46 +636,42 @@ html, body {
   margin-top: 0;
 }
 
-.ai-inline-shot {
-  margin: 10px 0;
-  background: #0d151c;
+.ai-compare-card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.ai-compare-col {
+  background: #0b131a;
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
-  max-width: 280px;
+  display: flex;
+  flex-direction: column;
 }
 
-.ai-inline-shot img {
+.ai-compare-col img,
+.ai-compare-col svg {
   display: block;
   width: 100%;
-  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  background: #05080b;
 }
 
-.ai-inline-cap {
-  padding: 5px 10px;
-  font-size: 11.5px;
+.ai-compare-cap {
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--accent-2);
-  font-weight: 600;
+  border-top: 1px solid var(--border);
+  text-align: center;
 }
 
-.yt-drill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 6px 4px 0;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fecaca;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  line-height: 1.3;
-}
-
-.yt-drill-btn:active {
-  opacity: 0.8;
+.ai-compare-cap.ideal {
+  color: var(--accent);
 }
 
 /* Library */
