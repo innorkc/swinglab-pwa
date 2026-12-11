@@ -3,7 +3,7 @@
  */
 
 import { analyzeVideoFile } from './analyzer.js?v=101';
-import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=132';
+import { computeSwingMetrics, getPhaseLabel, getClubGroupLabel } from './metrics.js?v=133';
 import { drawSwingOverlay } from './overlay.js?v=114';
 import { SwingComparator } from './compare.js?v=114';
 import {
@@ -30,11 +30,11 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=128';
+} from './gemini.js?v=133';
 import { DIAGRAMS } from './diagrams.js?v=130';
 import { renderCorrectionGuide } from './correction.js?v=131';
 
-const METRICS_VERSION = '1.1.9';
+const METRICS_VERSION = '1.2.0';
 
 // --- App State ---
 const state = {
