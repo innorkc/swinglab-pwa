@@ -30,7 +30,7 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=120';
+} from './gemini.js?v=122';
 
 const METRICS_VERSION = '1.1.8';
 
@@ -575,8 +575,12 @@ async function handleRunAiCoaching() {
       (s.viewType || s.metrics?.viewType || 'face-on') === curView
   );
 
+  const coachingStyle = $('select-coaching-style')?.value || 'develop';
   $('btn-run-ai').disabled = true;
-  $('ai-loading').textContent = 'Gemini가 스윙 구간과 구질을 교차 분석하는 중...';
+  $('ai-loading').textContent =
+    coachingStyle === 'fix'
+      ? '🔧 문제점 집중 교정 관점으로 스윙과 구질을 분석 중...'
+      : '✨ 현행 스윙 발전 관점으로 스윙과 구질을 분석 중...';
   $('ai-loading').classList.remove('hidden');
 
   try {
@@ -586,6 +590,7 @@ async function handleRunAiCoaching() {
       accessCode,
       apiKey: geminiKey,
       model: geminiModel || 'gemini-4-hydrogen',
+      coachingStyle,
       swing,
       baselineSwing: baseline || null,
       onStatus: (msg) => {
