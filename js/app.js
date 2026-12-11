@@ -30,7 +30,8 @@ import {
   fetchAvailableGeminiModels,
   testGeminiConnection,
   cleanApiKey
-} from './gemini.js?v=126';
+} from './gemini.js?v=127';
+import { DIAGRAMS } from './diagrams.js?v=127';
 
 const METRICS_VERSION = '1.1.8';
 
@@ -453,27 +454,21 @@ function formatCoachingRich(text, swing) {
     .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
-  // Render inline user swing snapshots safely (validated base64 data URLs only)
-  html = html.replace(/\[\[IMG:(address|top|impact|follow)\]\]/g, (_, key) => {
-    const src = safeDataImage(swing?.keyframes?.[key]);
-    if (!src) return '';
-    return `<div class="ai-inline-shot"><img src="${src}" alt="${phaseTitles[key]}" /><div class="ai-inline-cap">📸 내 스윙 체크 — ${phaseTitles[key]}</div></div>`;
+  // Render Side-by-Side (My Swing Snapshot vs Ideal Biomechanics Diagram)
+  html = html.replace(/\[\[COMPARE:(address|top|impact|follow):([a-z0-9_]+)\]\]/g, (_, phaseKey, diagKey) => {
+    const src = safeDataImage(swing?.keyframes?.[phaseKey]);
+    const diag = DIAGRAMS[diagKey];
+    if (!diag) return '';
+    const leftPane = src
+      ? `<div class="ai-compare-col"><img src="${src}" alt="${phaseTitles[phaseKey]}" /><div class="ai-compare-cap">📸 내 스윙 (${phaseTitles[phaseKey]})</div></div>`
+      : '';
+    const rightPane = `<div class="ai-compare-col">${diag.svg}<div class="ai-compare-cap ideal">✨ ${escapeHtml(diag.title.replace('모범 자세: ', ''))}</div></div>`;
+    return `<div class="ai-compare-card">${leftPane}${rightPane}</div>`;
   });
 
-  // Render safe YouTube drill search buttons (strict https://www.youtube.com/results?search_query=...)
-  html = html.replace(/\[\[YT:([^\]]{2,70})\]\]/g, (_, rawQuery) => {
-    // Decode escaped entities back only for clean search query encoding
-    const plainQuery = rawQuery
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .trim();
-    if (!plainQuery) return '';
-    const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(plainQuery)}`;
-    return `<a class="yt-drill-btn" href="${ytUrl}" target="_blank" rel="noopener noreferrer">▶ ${escapeHtml(plainQuery)} (유튜브 레슨)</a>`;
-  });
+  // Backward compatibility if an older saved coaching has [[IMG:...]] or [[YT:...]]
+  html = html.replace(/\[\[IMG:(address|top|impact|follow)\]\]/g, '');
+  html = html.replace(/\[\[YT:[^\]]+\]\]/g, '');
 
   return html;
 }
