@@ -426,13 +426,25 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
     for (let i = topSearchStart; i <= topSearchEnd; i++) {
       const heightGain = (handY[addressIdx] - handY[i]) / refScale;
       const backMove = ((handX[addressIdx] - handX[i]) * targetDir) / refScale;
-      // Strongly penalize target-side frames so Finish can never win
+      // Strongly penalize target-side frames so Finish can never win,
+      // but keep backMove weight tiny (0.12) so P3 mid-backswing never beats true P4 apex!
       const sidePenalty = backMove < 0 ? -5.0 : 0;
-      const score = heightGain * 1.15 + backMove * 0.8 + sidePenalty;
+      const score = heightGain * 1.4 + Math.max(0, backMove) * 0.12 + sidePenalty;
       if (score > bestTopScore) {
         bestTopScore = score;
         topIdx = i;
       }
+    }
+    // Clubhead-lag turnaround refinement: stay on the apex plateau (within 3.5% of peak height)
+    // up to the last frame right before hands begin accelerating downward.
+    const peakY = handY[topIdx];
+    const plateauTol = refScale * 0.04;
+    while (
+      topIdx + 1 <= topSearchEnd &&
+      handY[topIdx + 1] - peakY <= plateauTol &&
+      ((handX[addressIdx] - handX[topIdx + 1]) * targetDir) / refScale > 0
+    ) {
+      topIdx++;
     }
   }
 
@@ -620,11 +632,17 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
       if (peakReached && heightGain < peakHeight * 0.45) {
         break;
       }
-      const score = heightGain * 1.2 + depthGain * 0.45;
+      const score = heightGain * 1.4 + depthGain * 0.12;
       if (score > bestTopScore) {
         bestTopScore = score;
         topIdx = i;
       }
+    }
+    // Clubhead-lag turnaround refinement on DTL apex plateau
+    const peakY = handY[topIdx];
+    const plateauTol = torsoScale * 0.035;
+    while (topIdx + 1 <= searchLimit && handY[topIdx + 1] - peakY <= plateauTol) {
+      topIdx++;
     }
   }
 
