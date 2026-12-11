@@ -991,6 +991,40 @@ function bindEvents() {
   $('btn-pin-impact').addEventListener('click', () => pinPhase('impact', '임팩트'));
   $('btn-pin-follow').addEventListener('click', () => pinPhase('follow', '팔로우스루'));
   $('btn-pin-finish').addEventListener('click', () => pinPhase('finish', '피니시'));
+  $('btn-pin-auto').addEventListener('click', async () => {
+    const swing = state.currentSwing;
+    if (!swing) return;
+    stopPlayback();
+    const viewType = swing.viewType || swing.metrics?.viewType || 'face-on';
+    const aspect = (swing.height || 640) / (swing.width || 480);
+    const recalculated = computeSwingMetrics(swing.frames, swing.handedness, viewType, null, swing.club, aspect);
+    swing.phases = recalculated.phases;
+    swing.metrics = recalculated.metrics;
+    swing.evaluations = recalculated.evaluations;
+    swing.metricsVersion = METRICS_VERSION;
+    swing.updatedAt = Date.now();
+
+    const blob = await getVideoBlob(swing.id);
+    if (blob) {
+      swing.keyframes = await captureKeyframeSnapshots(
+        blob,
+        swing.width,
+        swing.height,
+        swing.frames,
+        swing.phases,
+        viewType
+      );
+    }
+    await saveSwingRecord(swing);
+    state.swings = await getAllSwings();
+    state.currentFrameIdx = swing.phases.impact ?? 0;
+    $('frame-slider').value = String(state.currentFrameIdx);
+    renderPhaseJumpButtons(swing.phases);
+    renderKeyframes(swing);
+    renderMetrics(swing);
+    await renderCurrentStageFrame();
+    showToast('🤖 최신 알고리즘으로 6구간과 지표를 자동 재분석했습니다!');
+  });
 
   // Overlay toggles
   document.querySelectorAll('.overlay-toggles input[data-ov]').forEach((cb) => {
