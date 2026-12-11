@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./css/style.css?v=101" />
+  <link rel="stylesheet" href="./css/style.css?v=123" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -215,15 +215,12 @@
               <h3>🤖 AI 구질·스윙 심층 코칭</h3>
               <button id="btn-run-ai" class="small-primary-btn">AI 코칭 받기</button>
             </div>
-            <div class="field full" style="margin-bottom:10px;">
-              <label for="select-coaching-style">코칭 스타일</label>
-              <select id="select-coaching-style">
-                <option value="develop" selected>✨ 현행 스윙 발전형 (강점 유지 · 일관성/리듬 강화)</option>
-                <option value="fix">🔧 문제점 집중 교정형 (미스 원인 · 동작 집중 교정)</option>
-              </select>
+            <div class="seg-control" id="coaching-style-group">
+              <button type="button" class="seg-btn active" data-style="develop">✨ 현행 스윙 발전</button>
+              <button type="button" class="seg-btn" data-style="fix">🔧 문제점 집중 교정</button>
             </div>
             <p class="hint" id="ai-hint">
-              핵심 구간 4장 + 클럽별 정량 지표 + 구질 정보를 Gemini에 전달해 선택한 스타일로 코칭을 생성합니다.
+              ✨ <strong>현행 스윙 발전</strong>: 현재 강점을 살려 일관성·리듬을 높이는 코칭 (위 버튼으로 모드 전환)
             </p>
             <div id="ai-loading" class="ai-loading hidden">Gemini가 스윙 구간과 구질을 교차 분석하는 중...</div>
             <div id="ai-output" class="ai-output hidden"></div>
@@ -462,6 +459,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="./js/app.js?v=122"></script>
+  <script type="module" src="./js/app.js?v=123"></script>
 </body>
 </html>
