@@ -562,14 +562,30 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
   const spineTiltImpact = round1(spineTiltDeg(hipImp, shImp));
   const handFirstPct = round1((((handX[impactIdx] - handX[addressIdx]) * targetDir) / refScale) * 100);
   const leadArmImpactDeg = round1(angleDeg(lmImp[leadSh], lmImp[leadEl], lmImp[leadWr]));
-  // Measure peak lead-arm extension across the post-impact release zone (impact+1 .. followIdx)
-  // so natural P9 finish fold or 1-frame timing jitter never triggers false chicken-wing warnings
-  let maxFollowArm = angleDeg(lmFol[leadSh], lmFol[leadEl], lmFol[leadWr]);
+  // Reference lead-arm full length from calm Address frame (shoulder -> wrist + elbow sum)
+  const addrLeadReach = dist(lmAddr[leadSh], lmAddr[leadWr]);
+  const addrLeadSegSum = dist(lmAddr[leadSh], lmAddr[leadEl]) + dist(lmAddr[leadEl], lmAddr[leadWr]);
+  const fullLeadArmLen = Math.max(0.08, Math.max(addrLeadReach, addrLeadSegSum * 0.96));
+
+  // Measure peak lead-arm extension across post-impact release zone (impact+1 .. followIdx),
+  // cross-verified with Euclidean shoulder-to-wrist reach lower bound so dark clothing
+  // elbow occlusion never produces a false chicken-wing angle.
+  const calcVerifiedArmDeg = (flm) => {
+    const rawDeg = angleDeg(flm[leadSh], flm[leadEl], flm[leadWr]);
+    const reach = dist(flm[leadSh], flm[leadWr]);
+    const reachRatio = Math.max(0, Math.min(0.995, reach / fullLeadArmLen));
+    // Strict geometric lower bound: two segments of total length L spanning distance d
+    // cannot form an interior angle smaller than 2 * asin(d / L).
+    const geomFloorDeg = (2 * Math.asin(reachRatio) * 180) / Math.PI;
+    return Math.max(rawDeg, geomFloorDeg);
+  };
+
+  let maxFollowArm = calcVerifiedArmDeg(lmFol);
   const relStart = Math.min(followIdx, impactIdx + 1);
   for (let i = relStart; i <= followIdx; i++) {
     const flm = frames[i]?.landmarks;
     if (!flm) continue;
-    const deg = angleDeg(flm[leadSh], flm[leadEl], flm[leadWr]);
+    const deg = calcVerifiedArmDeg(flm);
     if (deg > maxFollowArm) maxFollowArm = deg;
   }
   const leadArmFollowDeg = round1(maxFollowArm);
