@@ -461,16 +461,22 @@ function computeFaceOnInternal(frames, addressIdx, handX, handY, handedness, aut
     }
   }
 
-  const followIdx = Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
-  let finishIdx = n - 1;
-  let bestFinScore = -Infinity;
-  for (let i = followIdx; i < n; i++) {
-    const heightGain = (handY[addressIdx] - handY[i]) / refScale;
-    const targetMove = ((handX[i] - handX[addressIdx]) * targetDir) / refScale;
-    const score = heightGain * 1.0 + targetMove * 0.4;
-    if (score > bestFinScore) {
-      bestFinScore = score;
-      finishIdx = i;
+  let followIdx =
+    overridePhases?.follow != null
+      ? Math.max(impactIdx + 1, Math.min(n - 1, overridePhases.follow))
+      : Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
+  let finishIdx =
+    overridePhases?.finish != null ? Math.max(followIdx, Math.min(n - 1, overridePhases.finish)) : n - 1;
+  if (overridePhases?.finish == null) {
+    let bestFinScore = -Infinity;
+    for (let i = followIdx; i < n; i++) {
+      const heightGain = (handY[addressIdx] - handY[i]) / refScale;
+      const targetMove = ((handX[i] - handX[addressIdx]) * targetDir) / refScale;
+      const score = heightGain * 1.0 + targetMove * 0.4;
+      if (score > bestFinScore) {
+        bestFinScore = score;
+        finishIdx = i;
+      }
     }
   }
 
@@ -621,14 +627,20 @@ function computeDtlMetrics(frames, addressIdx, handX, handY, handedness, autoDet
     }
   }
 
-  const followIdx = Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
-  let finishIdx = n - 1;
-  let bestFinScore = -Infinity;
-  for (let i = followIdx; i < n; i++) {
-    const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
-    if (heightGain > bestFinScore) {
-      bestFinScore = heightGain;
-      finishIdx = i;
+  let followIdx =
+    overridePhases?.follow != null
+      ? Math.max(impactIdx + 1, Math.min(n - 1, overridePhases.follow))
+      : Math.min(n - 1, impactIdx + Math.max(2, Math.round((impactIdx - topIdx) * 0.7)));
+  let finishIdx =
+    overridePhases?.finish != null ? Math.max(followIdx, Math.min(n - 1, overridePhases.finish)) : n - 1;
+  if (overridePhases?.finish == null) {
+    let bestFinScore = -Infinity;
+    for (let i = followIdx; i < n; i++) {
+      const heightGain = (handY[addressIdx] - handY[i]) / torsoScale;
+      if (heightGain > bestFinScore) {
+        bestFinScore = heightGain;
+        finishIdx = i;
+      }
     }
   }
 
