@@ -31,7 +31,8 @@ import {
   testGeminiConnection,
   cleanApiKey
 } from './gemini.js?v=128';
-import { DIAGRAMS } from './diagrams.js?v=129';
+import { DIAGRAMS } from './diagrams.js?v=130';
+import { renderCorrectionGuide } from './correction.js?v=130';
 
 const METRICS_VERSION = '1.1.8';
 
@@ -435,10 +436,265 @@ function renderAiCoaching(swing) {
   if (swing.aiCoaching) {
     out.innerHTML = formatCoachingRich(swing.aiCoaching, swing);
     out.classList.remove('hidden');
+    enhanceCoachingCompareCards(out, swing);
   } else {
     out.classList.add('hidden');
     out.innerHTML = '';
   }
+}
+
+async function enhanceCoachingCompareCards(container, swing) {
+  const cards = container.querySelectorAll('.ai-compare-card');
+  for (const card of cards) {
+    const phaseKey = card.dataset.phase;
+    const diagKey = card.dataset.diag;
+    const origSrc = safeDataImage(swing?.keyframes?.[phaseKey]);
+    const origImg = card.querySelector('.ai-orig-img');
+    const guideImg = card.querySelector('.ai-guide-img');
+    const diag = DIAGRAMS[diagKey];
+
+    let guideSrc = origSrc;
+    if (origSrc && guideImg) {
+      try {
+        guideSrc = await renderCorrectionGuide(origSrc, swing, phaseKey, diagKey);
+        guideImg.src = guideSrc;
+      } catch (e) {
+        console.warn('Correction guide render failed:', e);
+      }
+    }
+
+    const phaseTitles = {
+      address: '어드레스',
+      top: '백스윙 탑',
+      impact: '임팩트',
+      follow: '팔로우스루'
+    };
+    const titleBase = `${phaseTitles[phaseKey] || phaseKey} — ${diag?.title?.replace('목표 교정: ', '') || '목표 교정축'}`;
+    const caption = diag?.caption || '';
+
+    const leftCol = card.querySelector('.ai-compare-col[data-side="orig"]');
+    const rightCol = card.querySelector('.ai-compare-col[data-side="guide"]');
+
+    if (leftCol && origSrc) {
+      leftCol.addEventListener('click', () => {
+        openLightbox({
+          title: titleBase,
+          caption,
+          origUrl: origSrc,
+          guideUrl: guideSrc,
+          initialMode: 'orig'
+        });
+      });
+    }
+    if (rightCol && guideSrc) {
+      rightCol.addEventListener('click', () => {
+        openLightbox({
+          title: titleBase,
+          caption,
+          origUrl: origSrc,
+          guideUrl: guideSrc,
+          initialMode: 'guide'
+        });
+      });
+    }
+  }
+}
+
+// --- Full-Screen Zoomable Image Lightbox ---
+const lbState = {
+  scale: 1,
+  tx: 0,
+  ty: 0,
+  origUrl: '',
+  guideUrl: '',
+  mode: 'guide',
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  startTx: 0,
+  startTy: 0,
+  pinchStartDist: 0,
+  pinchStartScale: 1,
+  lastTapTime: 0
+};
+
+function applyLightboxTransform() {
+  const img = $('lb-img');
+  const valBtn = $('lb-zoom-reset');
+  if (!img) return;
+  if (lbState.scale <= 1.01) {
+    lbState.scale = 1;
+    lbState.tx = 0;
+    lbState.ty = 0;
+  } else {
+    const maxPan = 260 * (lbState.scale - 1);
+    lbState.tx = Math.max(-maxPan, Math.min(maxPan, lbState.tx));
+    lbState.ty = Math.max(-maxPan, Math.min(maxPan, lbState.ty));
+  }
+  img.style.transform = `translate3d(${lbState.tx}px, ${lbState.ty}px, 0) scale(${lbState.scale})`;
+  if (valBtn) valBtn.textContent = `${lbState.scale.toFixed(1)}x`;
+}
+
+function setLightboxMode(mode) {
+  lbState.mode = mode;
+  const img = $('lb-img');
+  const src = mode === 'orig' ? lbState.origUrl : lbState.guideUrl || lbState.origUrl;
+  if (img && src) img.src = src;
+  $('lb-btn-orig')?.classList.toggle('active', mode === 'orig');
+  $('lb-btn-guide')?.classList.toggle('active', mode === 'guide');
+}
+
+function openLightbox({ title = '스윙 사진 확대', caption = '', origUrl = '', guideUrl = '', initialMode = 'guide' }) {
+  lbState.origUrl = origUrl;
+  lbState.guideUrl = guideUrl || origUrl;
+  lbState.scale = 1;
+  lbState.tx = 0;
+  lbState.ty = 0;
+
+  $('lb-title').textContent = title;
+  $('lb-caption').textContent = caption;
+  const switchRow = $('lb-switch-row');
+  if (origUrl && guideUrl && origUrl !== guideUrl) {
+    switchRow.classList.remove('hidden');
+  } else {
+    switchRow.classList.add('hidden');
+  }
+
+  setLightboxMode(initialMode);
+  applyLightboxTransform();
+  $('img-lightbox').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  $('img-lightbox')?.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function initLightbox() {
+  const modal = $('img-lightbox');
+  const stage = $('lb-stage');
+  if (!modal || !stage) return;
+
+  $('lb-close').addEventListener('click', closeLightbox);
+  $('lb-btn-orig').addEventListener('click', () => setLightboxMode('orig'));
+  $('lb-btn-guide').addEventListener('click', () => setLightboxMode('guide'));
+
+  $('lb-zoom-in').addEventListener('click', () => {
+    lbState.scale = Math.min(4.5, lbState.scale + 0.5);
+    applyLightboxTransform();
+  });
+  $('lb-zoom-out').addEventListener('click', () => {
+    lbState.scale = Math.max(1, lbState.scale - 0.5);
+    applyLightboxTransform();
+  });
+  $('lb-zoom-reset').addEventListener('click', () => {
+    lbState.scale = 1;
+    lbState.tx = 0;
+    lbState.ty = 0;
+    applyLightboxTransform();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+      closeLightbox();
+    }
+  });
+
+  // Mouse wheel zoom (desktop)
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.3 : -0.3;
+      lbState.scale = Math.max(1, Math.min(4.5, lbState.scale + delta));
+      applyLightboxTransform();
+    },
+    { passive: false }
+  );
+
+  // Double-click zoom toggle (desktop)
+  stage.addEventListener('dblclick', () => {
+    lbState.scale = lbState.scale > 1.2 ? 1 : 2.5;
+    lbState.tx = 0;
+    lbState.ty = 0;
+    applyLightboxTransform();
+  });
+
+  // Mouse drag pan (desktop)
+  stage.addEventListener('mousedown', (e) => {
+    if (lbState.scale <= 1) return;
+    lbState.dragging = true;
+    lbState.dragStartX = e.clientX;
+    lbState.dragStartY = e.clientY;
+    lbState.startTx = lbState.tx;
+    lbState.startTy = lbState.ty;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!lbState.dragging) return;
+    lbState.tx = lbState.startTx + (e.clientX - lbState.dragStartX);
+    lbState.ty = lbState.startTy + (e.clientY - lbState.dragStartY);
+    applyLightboxTransform();
+  });
+  window.addEventListener('mouseup', () => {
+    lbState.dragging = false;
+  });
+
+  // Touch pinch-to-zoom, 1-finger pan, and double-tap zoom (iOS / Android)
+  const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  stage.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length === 2) {
+        lbState.pinchStartDist = touchDist(e.touches[0], e.touches[1]);
+        lbState.pinchStartScale = lbState.scale;
+        lbState.dragging = false;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lbState.lastTapTime < 280) {
+          lbState.scale = lbState.scale > 1.2 ? 1 : 2.5;
+          lbState.tx = 0;
+          lbState.ty = 0;
+          applyLightboxTransform();
+          lbState.lastTapTime = 0;
+          return;
+        }
+        lbState.lastTapTime = now;
+        if (lbState.scale > 1) {
+          lbState.dragging = true;
+          lbState.dragStartX = e.touches[0].clientX;
+          lbState.dragStartY = e.touches[0].clientY;
+          lbState.startTx = lbState.tx;
+          lbState.startTy = lbState.ty;
+        }
+      }
+    },
+    { passive: true }
+  );
+
+  stage.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length === 2 && lbState.pinchStartDist > 0) {
+        e.preventDefault();
+        const ratio = touchDist(e.touches[0], e.touches[1]) / lbState.pinchStartDist;
+        lbState.scale = Math.max(1, Math.min(4.5, lbState.pinchStartScale * ratio));
+        applyLightboxTransform();
+      } else if (e.touches.length === 1 && lbState.dragging && lbState.scale > 1) {
+        e.preventDefault();
+        lbState.tx = lbState.startTx + (e.touches[0].clientX - lbState.dragStartX);
+        lbState.ty = lbState.startTy + (e.touches[0].clientY - lbState.dragStartY);
+        applyLightboxTransform();
+      }
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener('touchend', () => {
+    lbState.dragging = false;
+    lbState.pinchStartDist = 0;
+  });
 }
 
 function formatCoachingRich(text, swing) {
@@ -454,20 +710,14 @@ function formatCoachingRich(text, swing) {
     .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
-  // Render Side-by-Side (My Swing Snapshot vs Ideal Biomechanics Diagram)
+  // Render Side-by-Side: Left = My Swing Snapshot, Right = Personalized Axis Correction on My Photo
   html = html.replace(/\[\[COMPARE:(address|top|impact|follow):([a-z0-9_]+)\]\]/g, (_, phaseKey, diagKey) => {
     const src = safeDataImage(swing?.keyframes?.[phaseKey]);
     const diag = DIAGRAMS[diagKey];
-    if (!diag) return '';
-    const leftPane = src
-      ? `<div class="ai-compare-col"><img src="${src}" alt="${phaseTitles[phaseKey]}" /><div class="ai-compare-cap">📸 내 스윙 (${phaseTitles[phaseKey]})</div></div>`
-      : '';
-    const flipStyle = swing?.handedness === 'left' ? ' style="transform:scaleX(-1)"' : '';
-    const rightVisual = diag.image
-      ? `<img src="${diag.image}" alt="${escapeHtml(diag.title)}"${flipStyle} loading="lazy" />`
-      : diag.svg || '';
-    const rightPane = `<div class="ai-compare-col">${rightVisual}<div class="ai-compare-cap ideal">✨ ${escapeHtml(diag.title.replace('모범 자세: ', ''))}</div><div class="ai-compare-sub">${escapeHtml(diag.caption)}</div></div>`;
-    return `<div class="ai-compare-card">${leftPane}${rightPane}</div>`;
+    if (!diag || !src) return '';
+    const leftPane = `<div class="ai-compare-col" data-side="orig"><div class="ai-compare-img-wrap"><img class="ai-orig-img" src="${src}" alt="${phaseTitles[phaseKey]}" /><span class="ai-zoom-hint">🔍 확대</span></div><div class="ai-compare-cap">📸 내 스윙 (${phaseTitles[phaseKey]})</div></div>`;
+    const rightPane = `<div class="ai-compare-col" data-side="guide"><div class="ai-compare-img-wrap"><img class="ai-guide-img" src="${src}" alt="${escapeHtml(diag.title)}" /><span class="ai-zoom-hint">🔍 확대</span></div><div class="ai-compare-cap ideal">🎯 ${escapeHtml(diag.title.replace('목표 교정: ', ''))}</div><div class="ai-compare-sub">${escapeHtml(diag.caption)}</div></div>`;
+    return `<div class="ai-compare-card" data-phase="${phaseKey}" data-diag="${diagKey}">${leftPane}${rightPane}</div>`;
   });
 
   // Backward compatibility if an older saved coaching has [[IMG:...]] or [[YT:...]]
@@ -1370,6 +1620,7 @@ async function bootstrap() {
   });
 
   bindEvents();
+  initLightbox();
   const upgradedCount = await autoUpgradeSavedSwings();
   state.swings = await getAllSwings();
   if (upgradedCount > 0) {
