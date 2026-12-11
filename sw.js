@@ -1,4 +1,4 @@
-const CACHE_NAME = 'swinglab-v1.2.3';
+const CACHE_NAME = 'swinglab-v1.2.4';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,13 @@ const ASSETS = [
   './js/storage.js',
   './js/gdrive.js',
   './js/gemini.js',
+  './js/diagrams.js',
+  './assets/diagrams/driver_upper.jpg',
+  './assets/diagrams/iron_handfirst.jpg',
+  './assets/diagrams/head_axis.jpg',
+  './assets/diagrams/release_p8.jpg',
+  './assets/diagrams/dtl_buttline.jpg',
+  './assets/diagrams/dtl_shallowing.jpg',
   './icons/icon.svg'
 ];
 
